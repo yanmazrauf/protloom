@@ -1,0 +1,48 @@
+# ProtLoom scientific defaults (provisional starting points, not tuned constants).
+# Tune only on held-out validation data and record the frozen values with each run.
+
+seed = 0
+
+[evidence]
+# "experimental": EXP/IDA/IPI/IMP/IGI/IEP and high-throughput HTP/HDA/HMP/HGI/HEP.
+# "experimental_curated": experimental plus TAS/IC (the CAFA "curated" group).
+positive_policy = "experimental"
+
+[candidates]
+neighbors = 128
+per_source = 64
+max_per_aspect = 128
+rrf_k = 60
+min_prototype_support = 3
+min_cooccurrence_support = 3
+cooccurrence_smoothing = 1.0
+
+[context]
+policy = "adaptive"            # adaptive | function_conditioned | fixed | nearest
+budget = 512                   # context rows per aspect
+negative_ratio = 1.0           # provisional negatives per positive
+per_protein_cap = 16
+min_rows_per_class = 8
+min_function_share = 0.1       # floor for the function pool under adaptive allocation
+evidence_weight = 0.3          # relevance weight of evidence reliability E
+annotation_pool_terms = 8      # most specific visible terms used to seed the annotation pool
+annotation_pool_proteins = 128
+function_pool_positives = 8    # per candidate term
+function_pool_unlabeled = 8    # per candidate term
+pu_bags = 1
+
+[features]
+pca_components = 32
+neighbor_feature_k = 32
+
+[model]
+checkpoint = "tabicl-classifier-v2-20260212.ckpt"
+checkpoint_sha256 = "bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0"
+n_estimators = 8
+batch_size = 8
+
+[limits]
+max_sequence_length = 4000
+min_sequence_length = 16
+max_results = 50
+max_assumptions = 25

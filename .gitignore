@@ -1,0 +1,31 @@
+# Environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+ui/node_modules/
+ui/dist/
+ui/test-results/
+ui/playwright-report/
+
+# Generated data, models and results (never committed)
+data/
+models/
+results/
+*.duckdb
+*.faiss
+*.h5
+*.ckpt
+*.bin
+*.npz
+*.npy
+
+# Built UI bundle (rebuilt by npm --prefix ui run build)
+src/protloom/mcp/static/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+.modal.toml

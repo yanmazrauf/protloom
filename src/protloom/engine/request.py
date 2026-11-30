@@ -1,0 +1,156 @@
+"""Per-request state pinned to one snapshot, with leave-out views of reference statistics.
+
+``excluded`` holds every reference row that must be invisible for this request: the
+query's own accession, proteins with an identical sequence, and in research mode the
+evaluated protein under any identifier. Excluded rows never appear as neighbors, context
+rows or contributors to prototypes, frequencies or co-occurrence.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from protloom.config import MethodConfig
+from protloom.data.prototypes import cosine_to_sums
+from protloom.data.snapshots import Snapshot
+from protloom.data.vectors import Neighbors
+from protloom.engine.knowledge import Category, VisibleKnowledge, simulated_visible
+from protloom.engine.labels import excluded_counts
+from protloom.ontology import ROOTS, Aspect
+
+
+@dataclass
+class RequestState:
+    snapshot: Snapshot
+    method: MethodConfig
+    query_vector: np.ndarray  # (d,) normalized
+    query_descriptor: np.ndarray  # (n_descriptors,)
+    excluded: np.ndarray  # sorted unique int64 rows
+    knowledge: VisibleKnowledge
+    query_not: frozenset[str] = frozenset()
+    seed: int = 0
+    query_neighbors: Neighbors = field(init=False)
+    _neighbor_cache: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+    _visible_cache: dict[tuple, VisibleKnowledge] = field(default_factory=dict)
+    _aspect_cols: dict[Aspect, np.ndarray] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self._excluded_set = frozenset(int(r) for r in self.excluded)
+        k = self.method.candidates.neighbors
+        self.query_neighbors = self.snapshot.vectors.search(
+            self.query_vector[None, :], k, [self._excluded_set]
+        )
+
+    # ---------------------------------------------------------------- reference helpers
+
+    def aspect_cols(self, aspect: Aspect) -> np.ndarray:
+        if aspect not in self._aspect_cols:
+            self._aspect_cols[aspect] = np.flatnonzero(self.snapshot.term_aspect == aspect)
+        return self._aspect_cols[aspect]
+
+    def is_excluded(self, row: int) -> bool:
+        return row in self._excluded_set
+
+    def neighbors_of(self, rows: np.ndarray) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+        """Top-``neighbor_feature_k`` eligible neighbors of reference rows (self, identical
+        sequences and excluded rows removed), cached for the request."""
+        k = self.method.features.neighbor_feature_k
+        missing = [int(r) for r in dict.fromkeys(rows.tolist()) if r not in self._neighbor_cache]
+        if missing:
+            snap = self.snapshot
+            blocked = [
+                self._excluded_set | {r} | set(snap.rows_with_sequence(snap.row_sequence_hash[r]))
+                for r in missing
+            ]
+            found = snap.vectors.search(snap.vectors.vectors(np.asarray(missing)), k, blocked)
+            for i, r in enumerate(missing):
+                valid = found.rows[i] >= 0
+                self._neighbor_cache[r] = (found.rows[i][valid], found.similarities[i][valid])
+        return {int(r): self._neighbor_cache[int(r)] for r in rows}
+
+    def query_feature_neighbors(self) -> tuple[np.ndarray, np.ndarray]:
+        k = self.method.features.neighbor_feature_k
+        valid = self.query_neighbors.rows[0] >= 0
+        return self.query_neighbors.rows[0][valid][:k], self.query_neighbors.similarities[0][valid][
+            :k
+        ]
+
+    def term_counts(self, cols: np.ndarray) -> np.ndarray:
+        """Positive counts per column with excluded rows removed."""
+        base = self.snapshot.term_count[cols]
+        return base - excluded_counts(self.snapshot.labels.propagated, self.excluded, cols)
+
+    def annotated_total(self, aspect: Aspect) -> int:
+        """Proteins with any policy positive in ``aspect``, excluded rows removed."""
+        annotated = self.snapshot.aspect_annotated[aspect]
+        return int(annotated.sum() - annotated[self.excluded].sum())
+
+    def prototype_view(self, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """``(sums (n, d), support (n,), available (n,))`` for columns, excluded removed.
+
+        ``available`` is False where no prototype exists or leave-out support falls below
+        ``min_prototype_support``; such sums are zero.
+        """
+        snap = self.snapshot
+        positions = np.asarray([snap.prototypes.position(c) for c in cols], dtype=object)
+        has = np.asarray([p is not None for p in positions], dtype=bool)
+        sums = np.zeros((len(cols), snap.vectors.dim), dtype=np.float64)
+        support = np.zeros(len(cols), dtype=np.int64)
+        if has.any():
+            pos = positions[has].astype(np.int64)
+            sums[has] = snap.prototypes.sums[pos]
+            support[has] = snap.prototypes.support[pos]
+            if self.excluded.size:
+                member = snap.labels.propagated[self.excluded][:, cols[has]].toarray()
+                if member.any():
+                    sums[has] -= member.T @ snap.vectors.vectors(self.excluded).astype(np.float64)
+                    support[has] -= member.sum(axis=0).astype(np.int64)
+        available = has & (support >= self.method.candidates.min_prototype_support)
+        sums[~available] = 0.0
+        return sums, support, available
+
+    def query_prototype_cosine(self, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        sums, support, available = self.prototype_view(cols)
+        cos = cosine_to_sums(self.query_vector[None, :], sums)[0]
+        cos[~available] = np.nan
+        return cos, support
+
+    def direct_terms(self, row: int) -> list[str]:
+        direct = self.snapshot.labels.direct
+        cols = direct.indices[direct.indptr[row] : direct.indptr[row + 1]]
+        return [str(self.snapshot.term_ids[c]) for c in cols]
+
+    def reference_visible(
+        self, row: int, target_col: int | None, aspect: Aspect, category: Category
+    ) -> VisibleKnowledge:
+        """Simulated visible knowledge for reference row ``(row, target)``; the target
+        partition is hidden only when the protein actually carries it (otherwise there
+        is nothing to hide and the result is the protein's base visible state)."""
+        target = None if target_col is None else str(self.snapshot.term_ids[target_col])
+        terms = self.direct_terms(row)
+        if target is not None and not any(self.snapshot.ontology.entails(t, target) for t in terms):
+            target = None
+        key = (row, target, aspect, category)
+        if key not in self._visible_cache:
+            self._visible_cache[key] = simulated_visible(
+                self.snapshot.ontology,
+                terms,
+                target,
+                aspect,
+                category,
+                seed=self.seed,
+                protein_key=int(self.snapshot.vectors.protein_ids[row]),
+            )
+        return self._visible_cache[key]
+
+    def informative_visible_terms(self, knowledge: VisibleKnowledge, limit: int) -> list[str]:
+        """Most specific (highest IC) visible terms that have a label column."""
+        snap = self.snapshot
+        scored = [
+            (snap.term_ic[snap.term_col[t]], t)
+            for t in knowledge.terms() - ROOTS
+            if t in snap.term_col
+        ]
+        return [t for _, t in sorted(scored, key=lambda x: (-x[0], x[1]))[:limit]]
