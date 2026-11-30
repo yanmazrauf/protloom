@@ -13,7 +13,12 @@ from protloom.config import MethodConfig, SelectionPolicy
 from protloom.data.snapshots import Snapshot
 from protloom.engine.candidates import Candidate, generate_candidates
 from protloom.engine.context import build_pools, select_context, visible_for
-from protloom.engine.features import compute_pair_inputs, pair_features, protein_descriptors
+from protloom.engine.features import (
+    PairInputs,
+    compute_pair_inputs,
+    pair_features,
+    protein_descriptors,
+)
 from protloom.engine.knowledge import (
     KnownTerm,
     knowledge_scalar,
@@ -57,6 +62,15 @@ class EngineQuery:
 
 
 @dataclass
+class AspectInputs:
+    candidates: list[Candidate]
+    query_inputs: PairInputs
+    x_query: np.ndarray
+    contexts: list[tuple[np.ndarray, np.ndarray]]  # (X_context, y_context) per PU bag
+    summary: ContextSummary
+
+
+@dataclass
 class EngineResult:
     aspects: list[AspectPredictions]
     timing_ms: dict[str, float] = field(default_factory=dict)
@@ -79,15 +93,12 @@ class Engine:
                 rows.add(record.vector_row)
         return np.asarray(sorted(rows), dtype=np.int64)
 
-    def predict(self, query: EngineQuery, policy: SelectionPolicy | None = None) -> EngineResult:
-        timing: dict[str, float] = {}
-        start = time.perf_counter()
+    def request_state(self, query: EngineQuery) -> RequestState:
         snap = self.snapshot
-        policy = policy or self.method.context.policy
         descriptor = protein_descriptors(
             [query.sequence], query.vector[None, :], snap.pca_mean, snap.pca_components
         )[0]
-        state = RequestState(
+        return RequestState(
             snapshot=snap,
             method=self.method,
             query_vector=np.asarray(query.vector, dtype=np.float32),
@@ -97,6 +108,12 @@ class Engine:
             query_not=query.negated,
             seed=self.method.seed,
         )
+
+    def predict(self, query: EngineQuery, policy: SelectionPolicy | None = None) -> EngineResult:
+        timing: dict[str, float] = {}
+        start = time.perf_counter()
+        policy = policy or self.method.context.policy
+        state = self.request_state(query)
         timing["retrieval"] = (time.perf_counter() - start) * 1000
         results = []
         for aspect in query.aspects:
@@ -106,13 +123,13 @@ class Engine:
         timing["total"] = (time.perf_counter() - start) * 1000
         return EngineResult(aspects=results, timing_ms=timing)
 
-    def _predict_aspect(
-        self, state: RequestState, aspect: Aspect, policy: SelectionPolicy, limit: int | None
-    ) -> AspectPredictions:
+    def prepare_aspect(
+        self, state: RequestState, aspect: Aspect, policy: SelectionPolicy
+    ) -> AspectInputs | AspectPredictions:
+        """Candidates, query features and per-bag contexts; or an abstention."""
         snap = self.snapshot
         cfg = self.method.context
-        pool = generate_candidates(state, aspect)
-        candidates = pool.candidates
+        candidates = generate_candidates(state, aspect).candidates
         category = state.knowledge.category(aspect)
         cal = snap.manifest.calibration
         k = knowledge_scalar(state.knowledge, aspect, cal.n_ref[aspect])
@@ -124,15 +141,16 @@ class Engine:
                 outcome=AspectOutcome.NO_CANDIDATES,
                 message="No supported candidate terms in the reference.",
             )
-
         cand_cols = np.asarray([c.col for c in candidates], dtype=np.int64)
-        query_rows = np.full(len(candidates), -1, dtype=np.int64)
         query_inputs = compute_pair_inputs(
-            state, aspect, query_rows, cand_cols, [state.knowledge] * len(candidates)
+            state,
+            aspect,
+            np.full(len(candidates), -1, dtype=np.int64),
+            cand_cols,
+            [state.knowledge] * len(candidates),
         )
-        x_query = pair_features(query_inputs)
-
-        bag_scores, summary = [], None
+        contexts = []
+        summary = None
         for bag in range(cfg.pu_bags):
             rows = build_pools(state, aspect, candidates, bag)
             selection = select_context(state, aspect, candidates, rows, policy, k, s, category, bag)
@@ -157,8 +175,8 @@ class Engine:
                     aspect=aspect,
                     outcome=AspectOutcome.INSUFFICIENT_CONTEXT,
                     context=summary,
-                    message=f"Context has {n_pos} positive and {n_neg} provisional negative rows; "
-                    f"at least {cfg.min_rows_per_class} of each are required.",
+                    message=f"Context has {n_pos} positive and {n_neg} provisional negative "
+                    f"rows; at least {cfg.min_rows_per_class} of each are required.",
                 )
             visible = visible_for(
                 state, selection.rows, selection.cols, selection.y.astype(bool), aspect, category
@@ -166,13 +184,23 @@ class Engine:
             x_context = pair_features(
                 compute_pair_inputs(state, aspect, selection.rows, selection.cols, visible)
             )
-            bag_scores.append(self.scorer(x_context, selection.y, x_query))
-        raw = np.mean(bag_scores, axis=0)
+            contexts.append((x_context, selection.y))
+        return AspectInputs(
+            candidates, query_inputs, pair_features(query_inputs), contexts, summary
+        )
+
+    def _predict_aspect(
+        self, state: RequestState, aspect: Aspect, policy: SelectionPolicy, limit: int | None
+    ) -> AspectPredictions:
+        prepared = self.prepare_aspect(state, aspect, policy)
+        if isinstance(prepared, AspectPredictions):
+            return prepared
+        raw = np.mean([self.scorer(x, y, prepared.x_query) for x, y in prepared.contexts], axis=0)
         return AspectPredictions(
             aspect=aspect,
             outcome=AspectOutcome.PREDICTED,
-            predictions=self._rank(state, candidates, raw, query_inputs, limit),
-            context=summary,
+            predictions=self._rank(state, prepared.candidates, raw, prepared.query_inputs, limit),
+            context=prepared.summary,
         )
 
     def _rank(

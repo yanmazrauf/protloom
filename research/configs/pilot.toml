@@ -1,0 +1,24 @@
+# Pilot 1 (spec §8.5): ~200 validation proteins, same features/candidates/budget.
+# Requires a research snapshot built with a cutoff and a temporal benchmark, e.g.:
+#   uv run python -m protloom.data.preparation files --root data/research \
+#       --sources data/sources --kind research --cutoff 2023-01-01 --snapshot-id research-2023
+#   uv run python -m research.datasets.prepare --gaf data/sources-later/annotations.gaf.gz \
+#       --snapshot data/research/snapshots/research-2023 --cutoff 2023-01-01 \
+#       --end 2024-06-30 --out data/benchmarks/pilot1
+# Paths are relative to the repository root. Not executed until data and compute exist.
+name = "pilot1"
+snapshot = "data/research/snapshots/research-2023"
+targets = "data/benchmarks/pilot1/targets.tsv"
+known = "data/benchmarks/pilot1/known.tsv"
+ground_truth = "data/benchmarks/pilot1/ground_truth.tsv"
+output = "results/pilot1"
+model_dir = "models"
+limit_proteins = 200
+methods = ["adaptive", "function_conditioned", "fixed", "nearest", "knn", "knn_candidates",
+           "frequency", "lightgbm"]
+lightgbm_pseudo_queries = 200
+
+[evaluation]
+bootstrap = 200
+seed = 0
+top_k = 10

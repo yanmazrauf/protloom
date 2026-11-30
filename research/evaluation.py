@@ -1,0 +1,278 @@
+"""Official CAFA partial-knowledge evaluator adapter, diagnostics and paired bootstrap.
+
+Primary metrics (F-max, S-min, weighted variants) come from the pinned ``cafaeval``
+release (CAFA-evaluator-PK, GPLv3) executed as a separate process; it is never
+re-implemented here. Diagnostics (candidate recall, coverage, precision/recall@K,
+per-protein average precision) are secondary and defined below.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from protloom.ontology import ROOTS, Aspect, Ontology
+from research.datasets.benchmark import load_benchmark, read_pairs, write_pairs
+
+EVALUATOR = "cafaeval (CAFA-evaluator-PK @ e386b085e204ccfbd75a4f52c1a8b25987d8b465)"
+
+
+class EvaluatorError(RuntimeError):
+    pass
+
+
+def run_cafaeval(
+    obo: Path,
+    predictions: Path,
+    ground_truth: Path,
+    out_dir: Path,
+    *,
+    known: Path | None = None,
+    information_accretion: Path | None = None,
+    timeout: int = 3600,
+) -> dict[str, list[dict[str, str]]]:
+    """Run the official evaluator; returns ``{metric: rows}`` from evaluation_best_*.tsv."""
+    pred_dir = predictions if predictions.is_dir() else None
+    with tempfile.TemporaryDirectory() as tmp:
+        if pred_dir is None:
+            pred_dir = Path(tmp) / "pred"
+            pred_dir.mkdir()
+            shutil.copy(predictions, pred_dir / predictions.name)
+        cmd = [
+            sys.executable,
+            "-m",
+            "cafaeval",
+            str(obo),
+            str(pred_dir),
+            str(ground_truth),
+            "-out_dir",
+            str(out_dir),
+            "-threads",
+            "1",
+        ]
+        if known is not None:
+            cmd += ["-known", str(known)]
+        if information_accretion is not None:
+            cmd += ["-ia", str(information_accretion)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603
+    if proc.returncode != 0:
+        raise EvaluatorError(f"cafaeval failed: {proc.stderr[-2000:]}")
+    results = {}
+    for path in sorted(out_dir.glob("evaluation_best_*.tsv")):
+        with path.open(encoding="utf-8") as handle:
+            results[path.stem.removeprefix("evaluation_best_")] = list(
+                csv.DictReader(handle, delimiter="\t")
+            )
+    if not results:
+        raise EvaluatorError("cafaeval produced no evaluation_best_*.tsv output")
+    return results
+
+
+def fmax_by_namespace(results: dict[str, list[dict[str, str]]], method: str) -> dict[str, float]:
+    out = {}
+    for row in results.get("f", []):
+        if Path(row.get("filename", "")).stem == method or row.get("filename") == f"{method}.tsv":
+            out[row["ns"]] = float(row["f"])
+    return out
+
+
+def read_predictions(path: Path) -> dict[str, dict[str, float]]:
+    out: dict[str, dict[str, float]] = defaultdict(dict)
+    if not path.exists():
+        return {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        protein, go_id, score = line.split("\t")
+        out[protein][go_id] = float(score)
+    return dict(out)
+
+
+def diagnostics(
+    predictions: dict[str, dict[str, float]],
+    ground_truth: dict[str, set[str]],
+    known: dict[str, set[str]],
+    ontology: Ontology,
+    aspect: Aspect,
+    top_k: int,
+) -> dict[str, float]:
+    """Secondary metrics over targets with ground truth in ``aspect``.
+
+    Truth is propagated (is_a/part_of) minus roots and minus known closure. Candidate
+    recall: fraction of truth terms that received any score. Coverage: fraction of
+    targets with at least one prediction. Absent predictions count as misses.
+    """
+    recalls, precisions_k, recalls_k, aps, covered, candidate_hits, truth_total = (
+        [],
+        [],
+        [],
+        [],
+        0,
+        0,
+        0,
+    )
+    for protein, terms in ground_truth.items():
+        known_closure = ontology.closure(known.get(protein, set()))
+        truth = {t for t in ontology.closure(terms) if ontology.aspect(t) == aspect} - ROOTS
+        truth -= known_closure
+        if not truth:
+            continue
+        scores = {
+            g: s
+            for g, s in predictions.get(protein, {}).items()
+            if g in ontology.terms and ontology.aspect(g) == aspect and g not in known_closure
+        }
+        covered += bool(scores)
+        ranked = sorted(scores, key=lambda g: (-scores[g], g))
+        hits = [g in truth for g in ranked]
+        candidate_hits += len(truth & set(scores))
+        truth_total += len(truth)
+        recalls.append(len(truth & set(scores)) / len(truth))
+        precisions_k.append(sum(hits[:top_k]) / top_k)
+        recalls_k.append(sum(hits[:top_k]) / len(truth))
+        cum = np.cumsum(hits) if hits else np.zeros(0)
+        aps.append(float(sum(cum[i] / (i + 1) for i, h in enumerate(hits) if h) / len(truth)))
+    n = len(recalls)
+    if n == 0:
+        return {"targets": 0}
+    return {
+        "targets": n,
+        "coverage": covered / n,
+        "candidate_recall_micro": candidate_hits / truth_total,
+        "candidate_recall_macro": float(np.mean(recalls)),
+        f"precision_at_{top_k}": float(np.mean(precisions_k)),
+        f"recall_at_{top_k}": float(np.mean(recalls_k)),
+        "mean_average_precision": float(np.mean(aps)),
+    }
+
+
+def paired_bootstrap(
+    obo: Path,
+    pred_a: Path,
+    pred_b: Path,
+    ground_truth: dict[str, set[str]],
+    known: Path | None,
+    n_boot: int,
+    seed: int,
+    work: Path,
+) -> dict[str, dict[str, float]]:
+    """Percentile CI of F-max(A) − F-max(B) per namespace, resampling proteins with
+    replacement (identical resamples for both methods). Each replicate re-runs the
+    official evaluator on renamed duplicate proteins."""
+    rng = np.random.default_rng(seed)
+    proteins = sorted(ground_truth)
+    preds = {"a": read_predictions(pred_a), "b": read_predictions(pred_b)}
+    known_pairs = read_pairs(known) if known else {}
+    diffs: dict[str, list[float]] = defaultdict(list)
+    for replicate in range(n_boot):
+        sample = rng.choice(proteins, size=len(proteins), replace=True)
+        rep_dir = work / f"boot_{replicate}"
+        gt, kn = {}, {}
+        files = {"a": rep_dir / "pred" / "a.tsv", "b": rep_dir / "pred" / "b.tsv"}
+        files["a"].parent.mkdir(parents=True, exist_ok=True)
+        handles = {k: v.open("w", encoding="utf-8") for k, v in files.items()}
+        for i, protein in enumerate(sample):
+            alias = f"{protein}__{i}"
+            gt[alias] = ground_truth[protein]
+            if protein in known_pairs:
+                kn[alias] = known_pairs[protein]
+            for key, handle in handles.items():
+                for go_id, score in preds[key].get(protein, {}).items():
+                    handle.write(f"{alias}\t{go_id}\t{score}\n")
+        for handle in handles.values():
+            handle.close()
+        write_pairs(rep_dir / "gt.tsv", gt)
+        known_file = None
+        if kn:
+            write_pairs(rep_dir / "known.tsv", kn)
+            known_file = rep_dir / "known.tsv"
+        results = run_cafaeval(
+            obo, rep_dir / "pred", rep_dir / "gt.tsv", rep_dir / "out", known=known_file
+        )
+        fa, fb = fmax_by_namespace(results, "a"), fmax_by_namespace(results, "b")
+        for ns in fa.keys() & fb.keys():
+            diffs[ns].append(fa[ns] - fb[ns])
+        shutil.rmtree(rep_dir)
+    return {
+        ns: {
+            "mean": float(np.mean(v)),
+            "ci_low": float(np.percentile(v, 2.5)),
+            "ci_high": float(np.percentile(v, 97.5)),
+            "replicates": len(v),
+        }
+        for ns, v in diffs.items()
+    }
+
+
+def evaluate_run(run_dir: Path, config) -> dict:
+    """Official metrics per method and knowledge category, diagnostics and bootstrap CIs."""
+    from protloom.data.snapshots import Snapshot
+
+    snapshot = Snapshot(config.snapshot)
+    ontology = snapshot.ontology
+    obo = snapshot.path / "go-basic.obo"
+    benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
+    eval_dir = run_dir / "evaluation"
+    eval_dir.mkdir(exist_ok=True)
+    report: dict = {"evaluator": EVALUATOR, "official": {}, "diagnostics": {}, "bootstrap": {}}
+
+    # Ground truth split by CAFA knowledge category per aspect.
+    by_category: dict[str, dict[str, set[str]]] = defaultdict(dict)
+    for protein, terms in benchmark.ground_truth.items():
+        for aspect in config.aspects:
+            in_aspect = {t for t in terms if t in ontology.terms and ontology.aspect(t) == aspect}
+            if in_aspect:
+                category = benchmark.category(protein, aspect, ontology)
+                by_category[category].setdefault(protein, set()).update(in_aspect)
+    known_file = eval_dir / "known.tsv"
+    write_pairs(known_file, benchmark.known)
+    pred_dir = run_dir / "predictions"
+    for category, gt in sorted(by_category.items()):
+        gt_file = eval_dir / f"ground_truth_{category}.tsv"
+        write_pairs(gt_file, gt)
+        results = run_cafaeval(
+            obo,
+            pred_dir,
+            gt_file,
+            eval_dir / f"cafaeval_{category}",
+            known=known_file if category == "PK" else None,
+            information_accretion=config.information_accretion,
+        )
+        report["official"][category] = {
+            "targets": len(gt),
+            "fmax": {m: fmax_by_namespace(results, m) for m in config.methods},
+        }
+        if config.evaluation.bootstrap:
+            report["bootstrap"][category] = {
+                f"{a}-vs-{b}": paired_bootstrap(
+                    obo,
+                    pred_dir / f"{a}.tsv",
+                    pred_dir / f"{b}.tsv",
+                    gt,
+                    known_file if category == "PK" else None,
+                    config.evaluation.bootstrap,
+                    config.evaluation.seed,
+                    eval_dir / "bootstrap",
+                )
+                for a, b in config.evaluation.contrasts
+                if (pred_dir / f"{a}.tsv").exists() and (pred_dir / f"{b}.tsv").exists()
+            }
+    for name in config.methods:
+        preds = read_predictions(pred_dir / f"{name}.tsv")
+        report["diagnostics"][name] = {
+            a.value: diagnostics(
+                preds, benchmark.ground_truth, benchmark.known, ontology, a, config.evaluation.top_k
+            )
+            for a in config.aspects
+        }
+    (run_dir / "metrics.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    snapshot.close()
+    return report

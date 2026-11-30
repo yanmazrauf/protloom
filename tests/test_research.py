@@ -1,0 +1,191 @@
+import shutil
+import socket
+
+import pytest
+
+from protloom.config import MethodConfig
+from protloom.data.synthetic import build_fixture_snapshot
+from protloom.ontology import Ontology
+from research.datasets.benchmark import (
+    load_benchmark,
+    make_temporal_benchmark,
+    mask_known,
+)
+from research.evaluation import evaluate_run, fmax_by_namespace, run_cafaeval
+from research.runner import RunConfig, run
+from tests.conftest import ridge_scorer
+
+TINY_OBO = """format-version: 1.2
+
+[Term]
+id: GO:0008150
+name: biological_process
+namespace: biological_process
+
+[Term]
+id: GO:0000001
+name: a
+namespace: biological_process
+is_a: GO:0008150
+
+[Term]
+id: GO:0000002
+name: b
+namespace: biological_process
+is_a: GO:0000001
+
+[Term]
+id: GO:0000003
+name: c
+namespace: biological_process
+is_a: GO:0008150
+"""
+
+
+def test_official_evaluator_adapter_on_hand_checked_example(tmp_path):
+    obo = tmp_path / "go.obo"
+    obo.write_text(TINY_OBO)
+    gt = tmp_path / "gt.tsv"
+    gt.write_text("P1\tGO:0000002\n")
+    pred = tmp_path / "pred"
+    pred.mkdir()
+    (pred / "exact.tsv").write_text("P1\tGO:0000002\t0.9\n")  # propagates to GO:0000001
+    (pred / "wrong.tsv").write_text("P1\tGO:0000003\t0.8\n")
+    results = run_cafaeval(obo, pred, gt, tmp_path / "out")
+    assert fmax_by_namespace(results, "exact") == {"biological_process": pytest.approx(1.0)}
+    # Both sides propagate to the root, which the default evaluator settings count:
+    # predicted {C, root} vs truth {B, A, root} -> P = 1/2, R = 1/3, F = 0.4.
+    assert fmax_by_namespace(results, "wrong") == {"biological_process": pytest.approx(0.4)}
+
+
+@pytest.fixture(scope="module")
+def research_setup(tmp_path_factory):
+    root = tmp_path_factory.mktemp("research")
+    path, _ = build_fixture_snapshot(
+        root, "research-2018", MethodConfig(), cutoff="2018-01-01", kind="research"
+    )
+    ontology = Ontology.from_obo(path / "go-basic.obo")
+    bench_dir = root / "bench"
+    bench = make_temporal_benchmark(
+        root / "fixture-sources" / "annotations.gaf.gz",
+        ontology,
+        "2018-01-01",
+        "2024-12-31",
+        bench_dir,
+    )
+    return root, path, bench_dir, bench, ontology
+
+
+def test_temporal_benchmark_isolates_future(research_setup):
+    _, path, _, bench, ontology = research_setup
+    assert bench.targets
+    import duckdb
+
+    con = duckdb.connect(str(path / "biology.duckdb"), read_only=True)
+    assert (
+        con.execute(
+            "SELECT count(*) FROM annotations WHERE annotation_date > '20180101'"
+        ).fetchone()[0]
+        == 0
+    )
+    con.close()
+    for protein, truth in bench.ground_truth.items():
+        assert not truth & ontology.closure(bench.known.get(protein, set()))
+
+
+def test_knowledge_masking_is_nested_and_never_reveals_targets(research_setup):
+    _, _, _, bench, ontology = research_setup
+    previous: dict[str, set[str]] = {}
+    for fraction in (0.0, 0.25, 0.5, 0.75, 1.0):
+        revealed = mask_known(bench, ontology, fraction, seed=1)
+        for protein, terms in revealed.items():
+            assert previous.get(protein, set()) <= terms
+            future = bench.ground_truth[protein]
+            assert not any(ontology.entails(t, f) for t in terms for f in future)
+        previous = revealed
+    assert mask_known(bench, ontology, 0.0, seed=1) == {}
+
+
+def _config(root, path, bench_dir, methods, **extra):
+    return RunConfig(
+        name="smoke",
+        snapshot=path,
+        targets=bench_dir / "targets.tsv",
+        known=bench_dir / "known.tsv",
+        ground_truth=bench_dir / "ground_truth.tsv",
+        output=root / "results",
+        methods=methods,
+        limit_proteins=12,
+        lightgbm_pseudo_queries=10,
+        **extra,
+    )
+
+
+def test_runner_end_to_end_resumable_offline_and_evaluated(research_setup, monkeypatch):
+    root, path, bench_dir, _, _ = research_setup
+    targets = bench_dir / "targets.tsv"
+    ids = targets.read_text().split()
+    if "X0S003" not in ids:  # a target without embedding must be reported, not skipped
+        targets.write_text("\n".join(["X0S003", *ids]) + "\n")
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("research mode must not open network connections")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    methods = ["adaptive", "fixed", "knn", "frequency", "lightgbm"]
+    config = _config(
+        root,
+        path,
+        bench_dir,
+        methods,
+        evaluation={"bootstrap": 2, "contrasts": [("adaptive", "fixed")]},
+    )
+    shutil.rmtree(config.output, ignore_errors=True)
+    out = run(config, scorer_factory=lambda: ridge_scorer)
+    lines = (out / "progress.jsonl").read_text().splitlines()
+    assert len(lines) == 12 * len(methods)
+    assert sum('"protein": "X0S003"' in ln and "missing_embedding" in ln for ln in lines) == len(
+        methods
+    )
+    first = (out / "predictions" / "adaptive.tsv").read_text()
+    run(config, scorer_factory=lambda: ridge_scorer)  # resume: nothing recomputed
+    assert (out / "predictions" / "adaptive.tsv").read_text() == first
+    assert len((out / "progress.jsonl").read_text().splitlines()) == len(lines)
+    import json
+
+    manifest = json.loads((out / "run.json").read_text())
+    assert manifest["snapshot"]["kind"] == "research"
+    assert manifest["model"] == "injected-test-scorer"
+    monkeypatch.undo()
+    report = evaluate_run(out, config)
+    assert report["official"] and report["diagnostics"]["adaptive"]
+    some = next(iter(report["official"].values()))
+    assert set(some["fmax"]) == set(methods)
+    assert all(0.0 <= v <= 1.0 for m in some["fmax"].values() for v in m.values())
+
+
+def test_runner_records_model_unavailable_without_fallback(research_setup):
+    root, path, bench_dir, _, _ = research_setup
+    config = _config(root, path, bench_dir, ["adaptive", "knn"])
+    config.output = root / "results-nomodel"
+    out = run(config)  # no model_dir configured
+    progress = (out / "progress.jsonl").read_text()
+    assert '"method": "adaptive"' in progress and "model_unavailable" in progress
+    assert not (out / "predictions" / "adaptive.tsv").exists()
+    assert (out / "predictions" / "knn.tsv").exists()
+
+
+def test_runner_refuses_product_snapshots(tmp_path):
+    path, _ = build_fixture_snapshot(tmp_path, "prod", MethodConfig(), kind="production")
+    bench = tmp_path / "b"
+    bench.mkdir()
+    for name in ("targets.tsv", "known.tsv", "ground_truth.tsv"):
+        (bench / name).write_text("")
+    with pytest.raises(ValueError):
+        run(_config(tmp_path, path, bench, ["knn"]))
+    assert (
+        load_benchmark(
+            bench / "targets.tsv", bench / "known.tsv", bench / "ground_truth.tsv"
+        ).targets
+        == []
+    )
