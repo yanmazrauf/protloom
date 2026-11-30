@@ -29,3 +29,4 @@ src/protloom/mcp/static/
 .env.*
 *.pem
 .modal.toml
+ui/tests/e2e/dist/

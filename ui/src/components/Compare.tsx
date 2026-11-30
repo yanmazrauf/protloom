@@ -1,0 +1,60 @@
+import { useState } from "react";
+import type { Comparison } from "../schema";
+
+const GO = /^GO:\d{7}$/;
+
+type Props = {
+  comparison: Comparison | null;
+  busy: boolean;
+  error: string | null;
+  onCompare?: (terms: string[]) => void;
+};
+
+export function Compare({ comparison, busy, error, onCompare }: Props) {
+  const [text, setText] = useState("");
+  const terms = text.split(/[\s,;]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
+  const invalid = terms.filter((t) => !GO.test(t));
+  const changes = comparison?.changes.filter((c) => c.change !== "unchanged") ?? [];
+  return (
+    <section aria-labelledby="cmp-h">
+      <h2 id="cmp-h">Compare knowledge</h2>
+      <form className="controls" onSubmit={(e) => { e.preventDefault(); if (onCompare && terms.length && !invalid.length) onCompare(terms); }}>
+        <label className="small grow">
+          Assume additional GO terms
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="GO:0005515, GO:0006355" aria-invalid={invalid.length > 0} />
+        </label>
+        <button type="submit" disabled={!onCompare || busy || !terms.length || invalid.length > 0}>
+          {busy ? "Recomputing…" : "Recompute"}
+        </button>
+      </form>
+      {invalid.length > 0 && <p className="small warn">Not GO identifiers: {invalid.join(", ")}</p>}
+      {!onCompare && <p className="muted small">Comparison requires a host that supports tool calls from the view.</p>}
+      {error && <p className="small warn" role="alert">{error}</p>}
+      {comparison && (
+        <>
+          <p className="small">
+            Assumed: {comparison.added_assumptions.join(", ") || "none accepted"}.{" "}
+            {comparison.comparable ? "Same snapshot and settings." : "Not directly comparable."}
+          </p>
+          {comparison.after?.rejected_assumptions.map((r) => <p key={r} className="small warn">Rejected {r}</p>)}
+          <table className="table">
+            <caption className="sr-only">Changes after adding assumptions</caption>
+            <thead><tr><th scope="col">Change</th><th scope="col">GO ID</th><th scope="col">Term</th><th scope="col" className="num">Before</th><th scope="col" className="num">After</th></tr></thead>
+            <tbody>
+              {changes.map((c) => (
+                <tr key={c.go_id}>
+                  <td>{c.change.replace("_", " ")}</td>
+                  <td className="mono">{c.go_id}</td>
+                  <td>{c.name}</td>
+                  <td className="num mono">{c.before_score != null ? `${c.before_score.toFixed(3)} (#${c.before_rank})` : "—"}</td>
+                  <td className="num mono">{c.after_score != null ? `${c.after_score.toFixed(3)} (#${c.after_rank})` : "—"}</td>
+                </tr>
+              ))}
+              {changes.length === 0 && <tr><td colSpan={5} className="muted">No ranking changes in the displayed results.</td></tr>}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}

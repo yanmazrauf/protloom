@@ -1,0 +1,1284 @@
+{
+ "schema_version": "1.0",
+ "kind": "AnalysisResult",
+ "status": "ok",
+ "message": null,
+ "protein": {
+  "status": "resolved",
+  "accession": "X0S030",
+  "display_name": "Synthetic protein 30",
+  "organism": "Synthetic fixture organism",
+  "taxon_id": 0,
+  "length": 71,
+  "source": "snapshot",
+  "candidates": []
+ },
+ "known_annotations": [
+  {
+   "go_id": "GO:9910034",
+   "name": "synthetic BP term 33 (level 3)",
+   "aspect": "BP",
+   "origin": "asserted",
+   "evidence_code": "HDA",
+   "evidence_group": "experimental",
+   "relation": "involved_in",
+   "negated": false,
+   "reference": "PMID:10030",
+   "assigned_by": "PROTLOOM",
+   "date": "20190101",
+   "source": "snapshot",
+   "used_as_knowledge": true
+  },
+  {
+   "go_id": "GO:9910038",
+   "name": "synthetic BP term 37 (level 3)",
+   "aspect": "BP",
+   "origin": "asserted",
+   "evidence_code": "IMP",
+   "evidence_group": "experimental",
+   "relation": "involved_in",
+   "negated": false,
+   "reference": "PMID:10030",
+   "assigned_by": "PROTLOOM",
+   "date": "20180101",
+   "source": "snapshot",
+   "used_as_knowledge": true
+  },
+  {
+   "go_id": "GO:9920031",
+   "name": "synthetic CC term 30 (level 3)",
+   "aspect": "CC",
+   "origin": "asserted",
+   "evidence_code": "IMP",
+   "evidence_group": "experimental",
+   "relation": "located_in",
+   "negated": false,
+   "reference": "PMID:10030",
+   "assigned_by": "PROTLOOM",
+   "date": "20240101",
+   "source": "snapshot",
+   "used_as_knowledge": true
+  },
+  {
+   "go_id": "GO:9920037",
+   "name": "synthetic CC term 36 (level 3)",
+   "aspect": "CC",
+   "origin": "asserted",
+   "evidence_code": "EXP",
+   "evidence_group": "experimental",
+   "relation": "located_in",
+   "negated": false,
+   "reference": "PMID:10030",
+   "assigned_by": "PROTLOOM",
+   "date": "20130101",
+   "source": "snapshot",
+   "used_as_knowledge": true
+  },
+  {
+   "go_id": "GO:9900040",
+   "name": "synthetic MF term 39 (level 3)",
+   "aspect": "MF",
+   "origin": "asserted",
+   "evidence_code": "IEP",
+   "evidence_group": "experimental",
+   "relation": "enables",
+   "negated": false,
+   "reference": "PMID:10030",
+   "assigned_by": "PROTLOOM",
+   "date": "20240101",
+   "source": "snapshot",
+   "used_as_knowledge": true
+  }
+ ],
+ "assumptions": [],
+ "rejected_assumptions": [],
+ "predictions": [
+  {
+   "aspect": "MF",
+   "outcome": "predicted",
+   "predictions": [
+    {
+     "go_id": "GO:9900014",
+     "name": "synthetic MF term 13 (level 2)",
+     "aspect": "MF",
+     "score": 0.424828,
+     "raw_score": 0.424828,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 1,
+     "evidence": {
+      "origins": {
+       "neighbor": 1,
+       "prototype": 2,
+       "relationship": 2
+      },
+      "neighbors": [
+       {
+        "accession": "X0S023",
+        "similarity": 0.7206,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S020",
+        "similarity": 0.7099,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S035",
+        "similarity": 0.7097,
+        "evidence_codes": [
+         "EXP"
+        ]
+       }
+      ],
+      "prototype_support": 55,
+      "prototype_similarity": 0.3725,
+      "related_known_term": "GO:9910038"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900035",
+     "name": "synthetic MF term 34 (level 3)",
+     "aspect": "MF",
+     "score": 0.403988,
+     "raw_score": 0.403988,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 2,
+     "evidence": {
+      "origins": {
+       "neighbor": 2,
+       "prototype": 1,
+       "relationship": 3
+      },
+      "neighbors": [
+       {
+        "accession": "X0S023",
+        "similarity": 0.7206,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S020",
+        "similarity": 0.7099,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S035",
+        "similarity": 0.7097,
+        "evidence_codes": [
+         "EXP"
+        ]
+       }
+      ],
+      "prototype_support": 38,
+      "prototype_similarity": 0.4208,
+      "related_known_term": "GO:9910038"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900003",
+     "name": "synthetic MF term 2 (level 1)",
+     "aspect": "MF",
+     "score": 0.283002,
+     "raw_score": 0.22109,
+     "score_kind": "model_score",
+     "propagated": true,
+     "rank": 3,
+     "evidence": {
+      "origins": {
+       "neighbor": 3,
+       "prototype": 8,
+       "relationship": 4
+      },
+      "neighbors": [
+       {
+        "accession": "X0S035",
+        "similarity": 0.7097,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S031",
+        "similarity": 0.6968,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 108,
+      "prototype_similarity": 0.075,
+      "related_known_term": "GO:9920037"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900012",
+     "name": "synthetic MF term 11 (level 2)",
+     "aspect": "MF",
+     "score": 0.283002,
+     "raw_score": 0.177468,
+     "score_kind": "model_score",
+     "propagated": true,
+     "rank": 4,
+     "evidence": {
+      "origins": {
+       "neighbor": 5,
+       "prototype": 9,
+       "relationship": 6
+      },
+      "neighbors": [
+       {
+        "accession": "X0S031",
+        "similarity": 0.6968,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S077",
+        "similarity": 0.0536,
+        "evidence_codes": [
+         "IGI"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "IDA"
+        ]
+       }
+      ],
+      "prototype_support": 52,
+      "prototype_similarity": 0.0721,
+      "related_known_term": "GO:9920037"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900032",
+     "name": "synthetic MF term 31 (level 3)",
+     "aspect": "MF",
+     "score": 0.283002,
+     "raw_score": 0.283002,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 5,
+     "evidence": {
+      "origins": {
+       "neighbor": 16,
+       "prototype": 3
+      },
+      "neighbors": [
+       {
+        "accession": "X0S031",
+        "similarity": 0.6968,
+        "evidence_codes": [
+         "HDA"
+        ]
+       }
+      ],
+      "prototype_support": 5,
+      "prototype_similarity": 0.2856,
+      "related_known_term": null
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900036",
+     "name": "synthetic MF term 35 (level 3)",
+     "aspect": "MF",
+     "score": 0.210271,
+     "raw_score": 0.210271,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 6,
+     "evidence": {
+      "origins": {
+       "neighbor": 14,
+       "prototype": 10,
+       "relationship": 24
+      },
+      "neighbors": [
+       {
+        "accession": "X0S207",
+        "similarity": 0.0664,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S203",
+        "similarity": 0.0647,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S215",
+        "similarity": 0.0641,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 18,
+      "prototype_similarity": 0.0595,
+      "related_known_term": "GO:9920031"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900011",
+     "name": "synthetic MF term 10 (level 2)",
+     "aspect": "MF",
+     "score": 0.201887,
+     "raw_score": 0.201887,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 7,
+     "evidence": {
+      "origins": {
+       "neighbor": 6,
+       "prototype": 4,
+       "relationship": 25
+      },
+      "neighbors": [
+       {
+        "accession": "X0S035",
+        "similarity": 0.7097,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S204",
+        "similarity": 0.0514,
+        "evidence_codes": [
+         "HDA"
+        ]
+       }
+      ],
+      "prototype_support": 16,
+      "prototype_similarity": 0.1005,
+      "related_known_term": "GO:9920015"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9900002",
+     "name": "synthetic MF term 1 (level 1)",
+     "aspect": "MF",
+     "score": 0.186017,
+     "raw_score": 0.169451,
+     "score_kind": "model_score",
+     "propagated": true,
+     "rank": 8,
+     "evidence": {
+      "origins": {
+       "neighbor": 4,
+       "prototype": 11,
+       "relationship": 1
+      },
+      "neighbors": [
+       {
+        "accession": "X0S029",
+        "similarity": 0.7105,
+        "evidence_codes": [
+         "IMP"
+        ]
+       },
+       {
+        "accession": "X0S095",
+        "similarity": 0.0541,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 129,
+      "prototype_similarity": 0.0401,
+      "related_known_term": "GO:9910034"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    }
+   ],
+   "context": {
+    "policy": "adaptive",
+    "budget": 512,
+    "rows": 512,
+    "positives": 257,
+    "negatives": 255,
+    "pool_rows": {
+     "sequence": 4060,
+     "annotation": 1925,
+     "function": 300
+    },
+    "knowledge_scalar": 0.6309,
+    "similarity_scalar": 0.0132,
+    "knowledge_category": "PK",
+    "candidates": 35,
+    "unsupported_candidates": 0,
+    "shortages": []
+   },
+   "message": null
+  },
+  {
+   "aspect": "BP",
+   "outcome": "predicted",
+   "predictions": [
+    {
+     "go_id": "GO:9910001",
+     "name": "synthetic BP term 0 (level 1)",
+     "aspect": "BP",
+     "score": 0.287966,
+     "raw_score": 0.287966,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 1,
+     "evidence": {
+      "origins": {
+       "neighbor": 1,
+       "prototype": 23,
+       "relationship": 1
+      },
+      "neighbors": [
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S214",
+        "similarity": 0.0707,
+        "evidence_codes": [
+         "HDA"
+        ]
+       }
+      ],
+      "prototype_support": 208,
+      "prototype_similarity": -0.0162,
+      "related_known_term": "GO:9900004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910006",
+     "name": "synthetic BP term 5 (level 2)",
+     "aspect": "BP",
+     "score": 0.274883,
+     "raw_score": 0.274883,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 2,
+     "evidence": {
+      "origins": {
+       "neighbor": 7,
+       "prototype": 27,
+       "relationship": 9
+      },
+      "neighbors": [
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S214",
+        "similarity": 0.0707,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S215",
+        "similarity": 0.0641,
+        "evidence_codes": [
+         "IMP"
+        ]
+       }
+      ],
+      "prototype_support": 56,
+      "prototype_similarity": -0.0207,
+      "related_known_term": "GO:9920031"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910002",
+     "name": "synthetic BP term 1 (level 1)",
+     "aspect": "BP",
+     "score": 0.27286,
+     "raw_score": 0.27286,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 3,
+     "evidence": {
+      "origins": {
+       "neighbor": 2,
+       "prototype": 29,
+       "relationship": 2
+      },
+      "neighbors": [
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S315",
+        "similarity": 0.0521,
+        "evidence_codes": [
+         "IDA"
+        ]
+       }
+      ],
+      "prototype_support": 141,
+      "prototype_similarity": -0.0239,
+      "related_known_term": "GO:9900040"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910009",
+     "name": "synthetic BP term 8 (level 2)",
+     "aspect": "BP",
+     "score": 0.2726,
+     "raw_score": 0.2726,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 4,
+     "evidence": {
+      "origins": {
+       "neighbor": 10,
+       "prototype": 22,
+       "relationship": 15
+      },
+      "neighbors": [
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S191",
+        "similarity": 0.0509,
+        "evidence_codes": [
+         "IPI"
+        ]
+       }
+      ],
+      "prototype_support": 47,
+      "prototype_similarity": -0.0156,
+      "related_known_term": "GO:9920004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910007",
+     "name": "synthetic BP term 6 (level 2)",
+     "aspect": "BP",
+     "score": 0.2702,
+     "raw_score": 0.2702,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 5,
+     "evidence": {
+      "origins": {
+       "neighbor": 3,
+       "prototype": 14,
+       "relationship": 5
+      },
+      "neighbors": [
+       {
+        "accession": "X0S225",
+        "similarity": 0.0613,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S095",
+        "similarity": 0.0541,
+        "evidence_codes": [
+         "EXP"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "IDA"
+        ]
+       }
+      ],
+      "prototype_support": 92,
+      "prototype_similarity": -0.0034,
+      "related_known_term": "GO:9920004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910014",
+     "name": "synthetic BP term 13 (level 2)",
+     "aspect": "BP",
+     "score": 0.270148,
+     "raw_score": 0.268274,
+     "score_kind": "model_score",
+     "propagated": true,
+     "rank": 6,
+     "evidence": {
+      "origins": {
+       "neighbor": 4,
+       "prototype": 1,
+       "relationship": 3
+      },
+      "neighbors": [
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S207",
+        "similarity": 0.0664,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S218",
+        "similarity": 0.0594,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 55,
+      "prototype_similarity": 0.032,
+      "related_known_term": "GO:9910004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910036",
+     "name": "synthetic BP term 35 (level 3)",
+     "aspect": "BP",
+     "score": 0.270148,
+     "raw_score": 0.270148,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 7,
+     "evidence": {
+      "origins": {
+       "neighbor": 6,
+       "prototype": 3,
+       "relationship": 4
+      },
+      "neighbors": [
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S207",
+        "similarity": 0.0664,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S218",
+        "similarity": 0.0594,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 37,
+      "prototype_similarity": 0.0222,
+      "related_known_term": "GO:9920037"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9910019",
+     "name": "synthetic BP term 18 (level 3)",
+     "aspect": "BP",
+     "score": 0.267363,
+     "raw_score": 0.267363,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 8,
+     "evidence": {
+      "origins": {
+       "neighbor": 8,
+       "prototype": 19,
+       "relationship": 10
+      },
+      "neighbors": [
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S214",
+        "similarity": 0.0707,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S215",
+        "similarity": 0.0641,
+        "evidence_codes": [
+         "IMP"
+        ]
+       }
+      ],
+      "prototype_support": 43,
+      "prototype_similarity": -0.0122,
+      "related_known_term": "GO:9920031"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    }
+   ],
+   "context": {
+    "policy": "adaptive",
+    "budget": 512,
+    "rows": 512,
+    "positives": 255,
+    "negatives": 257,
+    "pool_rows": {
+     "sequence": 3616,
+     "annotation": 1856,
+     "function": 319
+    },
+    "knowledge_scalar": 1.0,
+    "similarity_scalar": 0.0132,
+    "knowledge_category": "PK",
+    "candidates": 32,
+    "unsupported_candidates": 0,
+    "shortages": []
+   },
+   "message": null
+  },
+  {
+   "aspect": "CC",
+   "outcome": "predicted",
+   "predictions": [
+    {
+     "go_id": "GO:9920011",
+     "name": "synthetic CC term 10 (level 2)",
+     "aspect": "CC",
+     "score": 0.442694,
+     "raw_score": 0.442694,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 1,
+     "evidence": {
+      "origins": {
+       "neighbor": 4,
+       "prototype": 5,
+       "relationship": 7
+      },
+      "neighbors": [
+       {
+        "accession": "X0S028",
+        "similarity": 0.6836,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "IGI"
+        ]
+       },
+       {
+        "accession": "X0S214",
+        "similarity": 0.0707,
+        "evidence_codes": [
+         "IGI"
+        ]
+       }
+      ],
+      "prototype_support": 48,
+      "prototype_similarity": 0.0493,
+      "related_known_term": "GO:9920003"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920030",
+     "name": "synthetic CC term 29 (level 3)",
+     "aspect": "CC",
+     "score": 0.429557,
+     "raw_score": 0.429557,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 2,
+     "evidence": {
+      "origins": {
+       "neighbor": 5,
+       "prototype": 2,
+       "relationship": 14
+      },
+      "neighbors": [
+       {
+        "accession": "X0S028",
+        "similarity": 0.6836,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S217",
+        "similarity": 0.0711,
+        "evidence_codes": [
+         "IGI"
+        ]
+       },
+       {
+        "accession": "X0S214",
+        "similarity": 0.0707,
+        "evidence_codes": [
+         "IGI"
+        ]
+       }
+      ],
+      "prototype_support": 31,
+      "prototype_similarity": 0.0732,
+      "related_known_term": "GO:9920003"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920016",
+     "name": "synthetic CC term 15 (level 2)",
+     "aspect": "CC",
+     "score": 0.413972,
+     "raw_score": 0.413972,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 3,
+     "evidence": {
+      "origins": {
+       "neighbor": 19,
+       "prototype": 20,
+       "relationship": 13
+      },
+      "neighbors": [
+       {
+        "accession": "X0S095",
+        "similarity": 0.0541,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S085",
+        "similarity": 0.0464,
+        "evidence_codes": [
+         "IDA"
+        ]
+       }
+      ],
+      "prototype_support": 28,
+      "prototype_similarity": 0.013,
+      "related_known_term": "GO:9920004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920014",
+     "name": "synthetic CC term 13 (level 2)",
+     "aspect": "CC",
+     "score": 0.406314,
+     "raw_score": 0.406314,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 4,
+     "evidence": {
+      "origins": {
+       "neighbor": 7,
+       "prototype": 6,
+       "relationship": 6
+      },
+      "neighbors": [
+       {
+        "accession": "X0S025",
+        "similarity": 0.6907,
+        "evidence_codes": [
+         "IMP"
+        ]
+       },
+       {
+        "accession": "X0S016",
+        "similarity": 0.0454,
+        "evidence_codes": [
+         "EXP"
+        ]
+       },
+       {
+        "accession": "X0S227",
+        "similarity": 0.0439,
+        "evidence_codes": [
+         "HDA"
+        ]
+       }
+      ],
+      "prototype_support": 41,
+      "prototype_similarity": 0.0482,
+      "related_known_term": "GO:9920004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920032",
+     "name": "synthetic CC term 31 (level 3)",
+     "aspect": "CC",
+     "score": 0.400868,
+     "raw_score": 0.400868,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 5,
+     "evidence": {
+      "origins": {
+       "neighbor": 18,
+       "prototype": 10,
+       "relationship": 16
+      },
+      "neighbors": [
+       {
+        "accession": "X0S225",
+        "similarity": 0.0613,
+        "evidence_codes": [
+         "IEP"
+        ]
+       },
+       {
+        "accession": "X0S233",
+        "similarity": 0.0474,
+        "evidence_codes": [
+         "IGI"
+        ]
+       },
+       {
+        "accession": "X0S234",
+        "similarity": 0.046,
+        "evidence_codes": [
+         "HDA"
+        ]
+       }
+      ],
+      "prototype_support": 16,
+      "prototype_similarity": 0.0366,
+      "related_known_term": "GO:9920012"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920001",
+     "name": "synthetic CC term 0 (level 1)",
+     "aspect": "CC",
+     "score": 0.397862,
+     "raw_score": 0.397862,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 6,
+     "evidence": {
+      "origins": {
+       "neighbor": 1,
+       "prototype": 14,
+       "relationship": 5
+      },
+      "neighbors": [
+       {
+        "accession": "X0S023",
+        "similarity": 0.7206,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S039",
+        "similarity": 0.7169,
+        "evidence_codes": [
+         "IDA"
+        ]
+       },
+       {
+        "accession": "X0S218",
+        "similarity": 0.0594,
+        "evidence_codes": [
+         "IPI"
+        ]
+       }
+      ],
+      "prototype_support": 147,
+      "prototype_similarity": 0.0283,
+      "related_known_term": "GO:9900004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920039",
+     "name": "synthetic CC term 38 (level 3)",
+     "aspect": "CC",
+     "score": 0.396531,
+     "raw_score": 0.396531,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 7,
+     "evidence": {
+      "origins": {
+       "neighbor": 20,
+       "prototype": 13,
+       "relationship": 29
+      },
+      "neighbors": [
+       {
+        "accession": "X0S095",
+        "similarity": 0.0541,
+        "evidence_codes": [
+         "IPI"
+        ]
+       },
+       {
+        "accession": "X0S094",
+        "similarity": 0.0524,
+        "evidence_codes": [
+         "HDA"
+        ]
+       },
+       {
+        "accession": "X0S085",
+        "similarity": 0.0464,
+        "evidence_codes": [
+         "IDA"
+        ]
+       }
+      ],
+      "prototype_support": 12,
+      "prototype_similarity": 0.0286,
+      "related_known_term": "GO:9920004"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    },
+    {
+     "go_id": "GO:9920038",
+     "name": "synthetic CC term 37 (level 3)",
+     "aspect": "CC",
+     "score": 0.391935,
+     "raw_score": 0.391935,
+     "score_kind": "model_score",
+     "propagated": false,
+     "rank": 8,
+     "evidence": {
+      "origins": {
+       "neighbor": 16,
+       "prototype": 8,
+       "relationship": 2
+      },
+      "neighbors": [
+       {
+        "accession": "X0S197",
+        "similarity": 0.0744,
+        "evidence_codes": [
+         "IGI"
+        ]
+       },
+       {
+        "accession": "X0S199",
+        "similarity": 0.0564,
+        "evidence_codes": [
+         "IMP"
+        ]
+       },
+       {
+        "accession": "X0S001",
+        "similarity": 0.0413,
+        "evidence_codes": [
+         "IEP"
+        ]
+       }
+      ],
+      "prototype_support": 25,
+      "prototype_similarity": 0.0374,
+      "related_known_term": "GO:9920015"
+     },
+     "limitations": [
+      "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
+     ]
+    }
+   ],
+   "context": {
+    "policy": "adaptive",
+    "budget": 512,
+    "rows": 512,
+    "positives": 255,
+    "negatives": 257,
+    "pool_rows": {
+     "sequence": 4080,
+     "annotation": 2074,
+     "function": 338
+    },
+    "knowledge_scalar": 1.0,
+    "similarity_scalar": 0.0132,
+    "knowledge_category": "PK",
+    "candidates": 34,
+    "unsupported_candidates": 0,
+    "shortages": []
+   },
+   "message": null
+  }
+ ],
+ "versions": {
+  "schema_version": "1.0",
+  "snapshot_id": "synthetic-fixture",
+  "snapshot_cutoff": "2026-11-30",
+  "snapshot_kind": "synthetic_fixture",
+  "method_fingerprint": "37bcdc8b2cc876ec",
+  "selection_policy": "adaptive",
+  "model": "function",
+  "encoder": "synthetic-fixture-v1"
+ },
+ "annotation_source": "snapshot",
+ "lookup_time": "2026-11-30T20:26:50.739514Z",
+ "warnings": [
+  "Annotations from snapshot synthetic-fixture (cutoff 2026-11-30)."
+ ],
+ "timing_ms": {
+  "embedding": 3.8749760001337563,
+  "retrieval": 3.547103000073548,
+  "aspect_MF": 230.32216299998254,
+  "aspect_BP": 242.07669899988105,
+  "aspect_CC": 205.22415799996452,
+  "total": 681.1915289999888
+ }
+}

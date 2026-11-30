@@ -1,0 +1,118 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import analysisFixture from "./fixtures/analysis.demo.json";
+import comparisonFixture from "./fixtures/comparison.demo.json";
+import { parsePayload, type Analysis, type Comparison } from "../src/schema";
+import { analysisToTsv, exportFilename } from "../src/exportTable";
+import { View } from "../src/View";
+
+afterEach(cleanup);
+
+function analysis(): Analysis {
+  const parsed = parsePayload(structuredClone(analysisFixture));
+  if (parsed.kind !== "analysis") throw new Error("fixture invalid");
+  return parsed.data;
+}
+
+function comparison(): Comparison {
+  const parsed = parsePayload(structuredClone(comparisonFixture));
+  if (parsed.kind !== "comparison") throw new Error("fixture invalid");
+  return parsed.data;
+}
+
+function renderView(overrides: Partial<Parameters<typeof View>[0]> = {}) {
+  const props = {
+    analysis: analysis(), comparison: null, comparing: false, compareError: null,
+    onCompare: vi.fn(), onExport: vi.fn(), exportNote: null, ...overrides,
+  };
+  render(<View {...props} />);
+  return props;
+}
+
+describe("contract validation", () => {
+  it("accepts server fixtures and rejects untrusted payloads", () => {
+    expect(parsePayload(analysisFixture).kind).toBe("analysis");
+    expect(parsePayload(comparisonFixture).kind).toBe("comparison");
+    expect(parsePayload({ ...analysisFixture, schema_version: "0.9" }).kind).toBe("invalid");
+    expect(parsePayload({ ...analysisFixture, kind: "Other" }).kind).toBe("invalid");
+    const tampered = structuredClone(analysisFixture) as any;
+    tampered.predictions[0].predictions[0].score = 2;
+    expect(parsePayload(tampered).kind).toBe("invalid");
+    expect(parsePayload(null).kind).toBe("invalid");
+  });
+});
+
+describe("analysis view", () => {
+  it("shows identity, demo marking and known annotations separately", () => {
+    renderView();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("X0S030");
+    expect(screen.getByRole("note").textContent).toMatch(/synthetic fixture/i);
+    expect(screen.getByText(/experimental\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /show evidence/i }));
+    expect(screen.getByRole("table", { name: /known annotations/i })).toBeTruthy();
+  });
+
+  it("switches aspects, filters, sorts and expands evidence without host calls", () => {
+    const props = renderView();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["MF", "BP", "CC"]);
+    fireEvent.click(tabs[1]);
+    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+    const table = screen.getByRole("table", { name: /predicted go terms for BP/i });
+    const first = within(table).getAllByRole("row")[1];
+    const termButton = within(first).getByRole("button");
+    fireEvent.click(termButton);
+    expect(termButton.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Candidate sources/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "no-such-term" } });
+    expect(screen.getByText(/No terms match/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Score" }));
+    const scores = within(table).getAllByRole("row").slice(1).map((r) => r as HTMLTableRowElement).filter((r) => r.cells.length === 4)
+      .map((r) => Number(r.cells[3].textContent!.replace("*", "")));
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    expect(props.onCompare).not.toHaveBeenCalled();
+  });
+
+  it("validates assumption input and triggers an explicit recompute", () => {
+    const props = renderView();
+    const input = screen.getByLabelText(/assume additional go terms/i);
+    fireEvent.change(input, { target: { value: "GO:123" } });
+    expect(screen.getByText(/Not GO identifiers/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Recompute" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "go:9910003, GO:9910013" } });
+    fireEvent.click(screen.getByRole("button", { name: "Recompute" }));
+    expect(props.onCompare).toHaveBeenCalledWith(["GO:9910003", "GO:9910013"]);
+  });
+
+  it("renders aligned comparison changes", () => {
+    renderView({ comparison: comparison() });
+    const table = screen.getByRole("table", { name: /changes after adding assumptions/i });
+    expect(within(table).getByText("now known")).toBeTruthy();
+    expect(screen.getByText(/Same snapshot and settings/)).toBeTruthy();
+  });
+
+  it("shows error and insufficient-context states honestly", () => {
+    const failed: Analysis = { ...analysis(), status: "capacity_exhausted", message: "Prediction is disabled.", predictions: [] };
+    renderView({ analysis: failed });
+    expect(screen.getByRole("alert").textContent).toMatch(/capacity/i);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    cleanup();
+    const sparse = analysis();
+    sparse.predictions = [{ aspect: "MF", outcome: "insufficient_context", predictions: [], message: "Context has 2 positive rows." }];
+    renderView({ analysis: sparse });
+    expect(screen.getByText(/Context has 2 positive rows/)).toBeTruthy();
+  });
+
+  it("exports the displayed analysis as TSV with provenance and snapshot", () => {
+    const props = renderView();
+    fireEvent.click(screen.getByRole("button", { name: /export tsv/i }));
+    expect(props.onExport).toHaveBeenCalled();
+    const tsv = analysisToTsv(analysis()).trim().split("\n");
+    expect(tsv[0]).toBe("go_id\tname\taspect\tscore\tprovenance\tsnapshot_id");
+    expect(tsv.some((l) => l.includes("\tpredicted\t") || l.includes("predicted_propagated"))).toBe(true);
+    expect(tsv.some((l) => l.includes("known_experimental"))).toBe(true);
+    expect(tsv.every((l) => l.split("\t").length === 6)).toBe(true);
+    expect(exportFilename(analysis())).toBe("protloom-X0S030-synthetic-fixture.tsv");
+  });
+});
