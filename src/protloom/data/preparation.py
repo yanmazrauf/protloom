@@ -758,10 +758,16 @@ def validate_snapshot_dir(path: Path, manifest: Manifest) -> dict[str, str]:
                 "SELECT protein_id, vector_row FROM proteins WHERE vector_row IS NOT NULL "
                 "ORDER BY vector_row"
             ).fetchall()
-            orphan = _scalar(con, "SELECT count(*) FROM annotations a LEFT JOIN proteins p USING (protein_id) "
-                "WHERE p.protein_id IS NULL")
-            unknown_terms = _scalar(con, "SELECT count(*) FROM annotations a LEFT JOIN go_terms t USING (go_id) "
-                "WHERE t.go_id IS NULL")
+            orphan = _scalar(
+                con,
+                "SELECT count(*) FROM annotations a LEFT JOIN proteins p USING (protein_id) "
+                "WHERE p.protein_id IS NULL",
+            )
+            unknown_terms = _scalar(
+                con,
+                "SELECT count(*) FROM annotations a LEFT JOIN go_terms t USING (go_id) "
+                "WHERE t.go_id IS NULL",
+            )
         finally:
             con.close()
         if [r for _, r in mapped] != list(range(len(vectors))):
