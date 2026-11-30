@@ -41,7 +41,7 @@ class UniProtEntry:
 
 
 def request_json(
-    client: httpx.Client, url: str, params: dict[str, object], retries: int, provider: str
+    client: httpx.Client, url: str, params: dict[str, str | int], retries: int, provider: str
 ) -> httpx.Response:
     """GET with bounded, logged retries on timeouts and 5xx; 4xx responses are returned."""
     for attempt in range(1, retries + 2):

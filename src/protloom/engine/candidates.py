@@ -102,10 +102,10 @@ def generate_candidates(state: RequestState, aspect: Aspect) -> CandidatePool:
         position = {int(c): i for i, c in enumerate(eligible)}
         for leaf in state.knowledge.leaves[aspect]:
             for child in snap.ontology.children(leaf):
-                i = position.get(snap.term_col.get(child, -1))
-                if i is not None and np.isnan(scores[i]) and counts[i] > 0:
-                    scores[i] = 1e-6 * prior[i]  # ranked after co-occurrence evidence
-                    related[int(eligible[i])] = leaf
+                pos = position.get(snap.term_col.get(child, -1))
+                if pos is not None and np.isnan(scores[pos]) and counts[pos] > 0:
+                    scores[pos] = 1e-6 * prior[pos]  # ranked after co-occurrence evidence
+                    related[int(eligible[pos])] = leaf
         for i in np.flatnonzero(has):
             related[int(eligible[i])] = visible_terms[int(best[i])]
         sources[CandidateOrigin.RELATIONSHIP] = _ranked(scores, eligible, go_ids, cfg.per_source)

@@ -16,6 +16,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal, Protocol
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from protloom.config import Environment, MethodConfig, RuntimeSettings
 from protloom.data.snapshots import Snapshot, active_snapshot_id, snapshot_path
 from protloom.engine.knowledge import KnownTerm
+from protloom.engine.predictor import Scorer
 from protloom.ontology import (
     EVIDENCE_RELIABILITY,
     Aspect,
@@ -86,6 +88,10 @@ class PredictionResponse(BaseModel):
 
 
 PredictionBackend = Callable[[PredictionRequest], PredictionResponse]
+
+
+class Encoder(Protocol):
+    def encode(self, sequences: list[str], max_length: int) -> np.ndarray: ...
 
 
 class SnapshotRegistry:
@@ -358,7 +364,7 @@ class ProtLoomService:
         ontology = snapshot.ontology
         policy = self.method.evidence.positive_policy
         rows: list[tuple[str, str, str, bool, str | None, str | None, str | None]] = []
-        source = "snapshot"
+        source: Literal["live", "snapshot"] = "snapshot"
         if self.quickgo is not None:
             try:
                 live = self.quickgo.annotations(accession)
@@ -403,9 +409,9 @@ class ProtLoomService:
             ]
             result.warnings.append(
                 f"Annotations from snapshot {snapshot.id} "
-                f"(cutoff {result.versions.snapshot_cutoff})."
+                f"(cutoff {_versions(snapshot).snapshot_cutoff})."
             )
-        result.annotation_source = source  # type: ignore[assignment]
+        result.annotation_source = source
         names = snapshot.store.term_names(r[0] for r in rows)
         seen: set[tuple] = set()
         unmapped = 0
@@ -433,7 +439,7 @@ class ProtLoomService:
                     reference=reference,
                     assigned_by=assigned_by,
                     date=date,
-                    source=source,  # type: ignore[arg-type]
+                    source=source,
                     used_as_knowledge=is_policy_positive(code, relation, negated, policy),
                 )
             )
@@ -501,6 +507,7 @@ class ProtLoomService:
         result, sequence = self._analyze(query)
         if result.status != Status.OK or sequence is None:
             return _trim(result)
+        assert result.versions is not None  # set for every OK analysis
         return _trim(self._run(query, result, sequence, result.versions.snapshot_id))
 
     def _run(
@@ -548,7 +555,7 @@ class ProtLoomService:
     def compare(self, query: ProteinQuery, additional: list[str]) -> ComparisonResult:
         """Before/after predictions with the same protein, snapshot and settings."""
         before = self.predict(query)
-        if before.status != Status.OK:
+        if before.status != Status.OK or before.versions is None:
             return ComparisonResult(status=before.status, message=before.message, before=before)
         after_query = query.model_copy(
             update={"assumptions": list(dict.fromkeys([*query.assumptions, *additional]))}
@@ -557,7 +564,7 @@ class ProtLoomService:
         if after.status != Status.OK or sequence is None:
             return ComparisonResult(status=after.status, message=after.message, before=before)
         after = _trim(self._run(after_query, after, sequence, before.versions.snapshot_id))
-        if after.status != Status.OK:
+        if after.status != Status.OK or after.versions is None:
             return ComparisonResult(
                 status=after.status, message=after.message, before=before, after=after
             )
@@ -631,8 +638,8 @@ def run_prediction(
     request: PredictionRequest,
     registry: SnapshotRegistry,
     method: MethodConfig,
-    scorer_factory: Callable[[], object],
-    encoder_factory: Callable[[], object] | None = None,
+    scorer_factory: Callable[[], Scorer],
+    encoder_factory: Callable[[], Encoder] | None = None,
 ) -> PredictionResponse:
     """Execute a prediction on the worker (or in-process locally)."""
     from protloom.engine.pipeline import Engine, EngineQuery

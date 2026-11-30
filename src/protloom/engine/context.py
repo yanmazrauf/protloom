@@ -84,8 +84,8 @@ def build_pools(
         csc = snap.labels.propagated_csc
         shared: dict[int, int] = {}
         for term in seeds:
-            col = snap.term_col[term]
-            for r in csc.indices[csc.indptr[col] : csc.indptr[col + 1]]:
+            seed_col = snap.term_col[term]
+            for r in csc.indices[csc.indptr[seed_col] : csc.indptr[seed_col + 1]]:
                 if not state.is_excluded(int(r)):
                     shared[int(r)] = shared.get(int(r), 0) + 1
         ranked = sorted(shared, key=lambda r: (-shared[r], _unit_hash(seed, "ann", r)))
@@ -276,7 +276,9 @@ def select_context(
         policy, k, s, annotation_usable, cfg.min_function_share, cfg.evidence_weight
     )
     comps = relevance_components(state, aspect, candidates, pool, category)
-    score = sum(rel_weights[key] * comps[key] for key in rel_weights)
+    score = np.zeros(len(pool))
+    for key, weight in rel_weights.items():
+        score += weight * comps[key]
     tiebreak = _row_hash(seed, pool.rows, pool.cols, "tie")
     if policy == SelectionPolicy.FIXED:
         score = tiebreak  # seeded random order: no relevance ranking

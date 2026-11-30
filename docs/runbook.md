@@ -1,0 +1,95 @@
+# Operations runbook
+
+All cloud actions are manual. Nothing deploys on push, and no schedule is registered.
+Commands are shown for PowerShell from the repository root.
+
+## 0. Before any cloud action
+
+1. Open the Modal dashboard → Settings → Usage & Billing. Read the **usable** credit (not
+   the nominal credit) and the workspace usage and spend limits. If a zero net-spend limit
+   is supported, set it yourself. Set a usage cap well below the usable credit. No
+   provider budget API is used here, so this check is manual.
+2. Confirm that the actions you are about to run fit inside that headroom. Allow for cold
+   starts, idle scale-down windows, storage, egress and retries. A local flag or estimate
+   is not a billing cap.
+3. Never add a payment method or raise limits on the owner's behalf.
+
+Resource ceilings in `deployment/modal_app.py` (candidates; profile before public use):
+
+| Function | Resources | Scale | Timeout |
+|---|---|---|---|
+| `mcp` (endpoint) | 1 vCPU, 2 GiB | 0–1 containers, 300 s idle | 330 s |
+| `Worker` (inference) | L4 GPU (override `PROTLOOM_WORKER_GPU`), 4 vCPU, 16 GiB | 0–1, 120 s idle | 300 s |
+| `operate` (maintenance) | 4 vCPU, 32 GiB, volume writer | 0–1 | 6 h |
+
+## 1. One-time setup
+
+```powershell
+uv run modal profile current             # confirm the workspace (prints no secrets)
+uv run modal volume create protloom-data
+$token = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_})
+uv run modal secret create protloom-runtime PROTLOOM_ACCESS_TOKEN=$token PROTLOOM_PREDICTION_ENABLED=0
+```
+
+Keep `$token` in your password manager. MCP clients send it as `Authorization: Bearer`.
+
+## 2. Data and models (costly; requires `--confirm-budget`)
+
+```powershell
+uv run modal run deployment/modal_app.py --action readiness
+uv run modal run deployment/modal_app.py --action download-models --confirm-budget
+uv run modal run deployment/modal_app.py --action build-snapshot --subset yeast --confirm-budget
+uv run modal run deployment/modal_app.py --action publish --snapshot-id <id-from-build>
+```
+
+`build-snapshot` downloads official files, reuses compatible embeddings, validates the
+result and commits the volume. It never publishes. Publishing moves `active_version.json`
+only, then commits the volume. Workers reload the volume when a request names a snapshot
+they have not seen yet.
+
+## 3. Deploy the private endpoint
+
+```powershell
+npm.cmd --prefix ui ci; npm.cmd --prefix ui run build
+uv run modal deploy deployment/modal_app.py
+```
+
+Smoke test with the URL that Modal prints:
+
+```powershell
+curl.exe https://<workspace>--protloom-mcp.modal.run/healthz
+curl.exe https://<workspace>--protloom-mcp.modal.run/readyz
+```
+
+Then connect MCP Inspector or a host to `/mcp` with the bearer token. Enable prediction
+only after the budget check, by updating the secret with `PROTLOOM_PREDICTION_ENABLED=1`
+and redeploying. Production refuses to start without an access token unless
+`PROTLOOM_PUBLIC_SERVING=1` is set. That gate stays off until abuse prevention and
+account-level cost protection have been demonstrated.
+
+## 4. Incidents
+
+| Situation | Action |
+|---|---|
+| Bad snapshot published | `--action rollback` (re-activates the previous snapshot), then investigate. |
+| Failed sync/build | Nothing to undo: staging is discarded and the pointer is untouched. Read the job log. |
+| Credits exhausted / limit hit | Set `PROTLOOM_PREDICTION_ENABLED=0` in the secret and redeploy, or `uv run modal app stop protloom`. Tools then return `capacity_exhausted` without calling the worker. |
+| UniProt/QuickGO down | Automatic: snapshot annotations are shown with a stale warning. "Unavailable" is never shown as "no annotations". |
+| Model failure / OOM | Tools return `model_unavailable`; there is no fallback model. Check the worker logs and memory, and lower `model.batch_size` or `n_estimators` in a new config only after validation. |
+| Embedding/data mismatch | `run_prediction` refuses to encode sequences unless the snapshot records a verified ProtT5 compatibility check. Rebuild or re-check (`providers.prott5 compat`). |
+| Disable everything | `uv run modal app stop protloom`. No schedules exist to disable. |
+
+## 5. Weekly release check (after approval only)
+
+`uv run modal run deployment/modal_app.py --action check-release` is a dry run: it
+compares release identifiers and does not rebuild. To automate it, add
+`schedule=modal.Period(days=7)` to a dedicated check function, and only after the budget
+has been approved.
+
+## 6. Privacy notes
+
+Logs carry request IDs, snapshot IDs, timings and status categories, never sequences,
+assumptions or tokens. User sequences are never sent to UniProt or QuickGO. They are
+processed on Modal, and the AI host and Modal may retain inputs and outputs under their
+own policies. Check Modal's current log and function-input retention before making any
+privacy claim.

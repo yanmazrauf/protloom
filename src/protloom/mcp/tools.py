@@ -27,7 +27,7 @@ from protloom.service import ProtLoomService
 
 UI_URI = "ui://protloom/analysis.html"
 _READ_ONLY = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 _UI = AppConfig(resource_uri=UI_URI)
 

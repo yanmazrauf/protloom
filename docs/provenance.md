@@ -1,0 +1,45 @@
+# Data, model and dependency provenance
+
+## Pinned scientific artifacts
+
+| Artifact | Identity | How verified | Status |
+|---|---|---|---|
+| TabICLv2 classifier | HF `jingang/TabICL`, file `tabicl-classifier-v2-20260212.ckpt`, LFS sha256 `bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0`, 110,368,038 B | Digest from the HF API listing; enforced at load (`TabICLScorer(expected_sha256=…)`) and on download | Not yet downloaded or run in this environment (HF not reachable) |
+| tabicl package | 2.2.0 (BSD-3-Clause) | `uv.lock` | Installed; API inspected |
+| ProtT5 encoder | HF `Rostlab/prot_t5_xl_half_uniref50-enc`, revision `94a6abc029ae13029317b140b7424e012bf8dfbf` | HF API metadata | Not downloaded; published-vs-runtime agreement not yet measured |
+| CAFA-evaluator-PK | git `claradepaolis/CAFA-evaluator-PK` @ `e386b085e204ccfbd75a4f52c1a8b25987d8b465` (cafaeval 1.2.1, GPLv3) | `uv.lock`; adapter validated on a hand-computed example | Installed (research group), run as a subprocess |
+| CAFA5 evaluation data | Zenodo record 20186533 (resolve the newest version and pin its DOI and hashes) | — | Not retrieved (Zenodo not reachable) |
+
+Snapshot manifests record source URLs, release identifiers, checksums, the encoder
+fingerprint, the evidence and propagation policy, build parameters, counts, coverage and
+validation results.
+
+## Data sources and terms
+
+| Source | Use | Terms (verify before redistribution) |
+|---|---|---|
+| UniProtKB/Swiss-Prot FASTA, REST, per-protein ProtT5 embeddings | Reference proteins, identity, vectors | CC BY 4.0 (UniProt) |
+| GO ontology (`go-basic.obo`) and GOA / GO annotation GAFs | Ontology, labels | CC BY 4.0 (GO Consortium / EBI GOA) |
+| QuickGO REST | Live annotations for the queried accession only | EBI terms of use |
+
+## Unresolved license questions (owner decision before public distribution)
+
+1. **ProtT5 weights**: the HF model card metadata declares no license. The ProtTrans code
+   repository license does not automatically cover the weights. Confirm redistribution
+   and serving terms with Rostlab.
+2. **TabICL checkpoint**: the code is BSD-3-Clause, but confirm the license of the
+   checkpoint itself from the HF model card.
+3. **cafaeval (GPLv3)**: used only in the research group, as a separate process. It is not
+   imported by the product package and not shipped in the deployment images.
+4. **Project license**: none selected (owner decision).
+
+## Third-party software (direct dependencies)
+
+Python: duckdb (MIT), faiss-cpu (MIT), fastmcp (Apache-2.0), h5py (BSD-3), httpx (BSD-3),
+numpy (BSD-3 and others), pydantic (MIT), scipy (BSD-3). The model extra adds tabicl
+(BSD-3), torch (BSD-style/Apache-2.0), transformers (Apache-2.0) and sentencepiece
+(Apache-2.0). Development tools are ruff, pytest, mypy and modal (Apache-2.0). The
+research group adds lightgbm (MIT) and cafaeval (GPLv3).
+
+UI: react and react-dom (MIT), @modelcontextprotocol/ext-apps (MIT), zod (MIT). Build and
+test tools are vite, vitest, typescript, testing-library, jsdom and playwright.

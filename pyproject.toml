@@ -30,11 +30,16 @@ dev = [
   "ruff>=0.17,<0.18",
   "pytest>=9.2,<10",
   "modal>=1.6,<2",
+  "mypy>=1.19,<2",
 ]
 research = [
   "lightgbm>=4.7,<5",
+  "scikit-learn>=1.9,<2",
   "cafaeval",
 ]
+
+[tool.uv]
+default-groups = ["dev", "research"]
 
 [tool.uv.sources]
 # CAFA partial-knowledge evaluator (GPLv3), pinned to an audited commit; invoked as a
@@ -69,3 +74,14 @@ markers = [
   "model: requires the real TabICL checkpoint / ProtT5 weights (PROTLOOM_MODEL_DIR)",
   "network: requires live UniProt/QuickGO access",
 ]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+files = ["src/protloom"]
+warn_unused_ignores = true
+no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["faiss.*", "h5py.*", "scipy.*", "tabicl.*", "torch.*", "transformers.*", "huggingface_hub.*"]
+ignore_missing_imports = true

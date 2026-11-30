@@ -185,6 +185,7 @@ class Engine:
                 compute_pair_inputs(state, aspect, selection.rows, selection.cols, visible)
             )
             contexts.append((x_context, selection.y))
+        assert summary is not None  # pu_bags >= 1
         return AspectInputs(
             candidates, query_inputs, pair_features(query_inputs), contexts, summary
         )

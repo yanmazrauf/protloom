@@ -10,9 +10,9 @@ ui/test-results/
 ui/playwright-report/
 
 # Generated data, models and results (never committed)
-data/
-models/
-results/
+/data/
+/models/
+/results/
 *.duckdb
 *.faiss
 *.h5

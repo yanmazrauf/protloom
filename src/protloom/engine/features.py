@@ -266,9 +266,9 @@ def compute_pair_inputs(
     proximity = np.full(n, np.nan)
     depth = snap.ontology.depth
     for i, vis in enumerate(visible):
-        terms = [snap.term_col[t] for t in vis.closure[aspect] if t in snap.term_col]
-        if terms:
-            vis_max_ic[i] = snap.term_ic[terms].max() / ic_max
+        visible_cols = [snap.term_col[t] for t in vis.closure[aspect] if t in snap.term_col]
+        if visible_cols:
+            vis_max_ic[i] = snap.term_ic[visible_cols].max() / ic_max
         target = str(snap.term_ids[cols[i]])
         target_anc = snap.ontology.ancestors(target) | {target}
         refines[i] = float(bool(vis.closure[aspect] & target_anc))

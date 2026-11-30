@@ -21,7 +21,7 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from protloom.config import MethodConfig, RuntimeSettings
+from protloom.config import Environment, MethodConfig, RuntimeSettings
 from protloom.mcp.tools import UI_URI, register_tools
 from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import UniProtClient
@@ -132,6 +132,15 @@ def build_service(
 def create_app(settings: RuntimeSettings | None = None, backend: PredictionBackend | None = None):
     """ASGI application for uvicorn or Modal."""
     settings = settings or RuntimeSettings.from_env()
+    if (
+        settings.environment == Environment.PRODUCTION
+        and not settings.access_token
+        and not settings.public_serving
+    ):
+        raise RuntimeError(
+            "Refusing to serve production without PROTLOOM_ACCESS_TOKEN or an "
+            "explicitly enabled public-serving gate"
+        )
     mcp = create_server(build_service(settings, backend), settings)
     return mcp.http_app(path="/mcp", stateless_http=True)
 
