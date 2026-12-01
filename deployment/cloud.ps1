@@ -73,20 +73,22 @@ if (Should-Run "github") {
             Invoke-Logged "gh-auth" "gh auth status" | Out-Null
             Invoke-Logged "github-create" "gh repo create protloom --private --source=. --remote=origin --push" | Out-Null
         } else {
-            Write-Log "!! GitHub CLI not found. Create an empty private repo named protloom on github.com, then run:"
-            Write-Log "   git remote add origin https://github.com/<you>/protloom.git ; git push -u origin main"
+            Write-Log "!! GitHub CLI not found. Install and sign in once, then rerun with -Only github:"
+            Write-Log "   winget install --id GitHub.cli -e ; (new terminal) gh auth login --web"
         }
     } else {
         Invoke-Logged "github-push" "git push -u origin main" | Out-Null
     }
-    Invoke-Logged "github-visibility" "gh repo view --json nameWithOwner,visibility,url" -AllowFailure | Out-Null
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        Invoke-Logged "github-visibility" "gh repo view --json nameWithOwner,visibility,url" -AllowFailure | Out-Null
+    }
 }
 
 # 3. Local environment, UI bundle and test suite (Windows verification)
 if (Should-Run "test") {
     Invoke-Logged "uv-sync" "uv sync --frozen" | Out-Null
     Invoke-Logged "ui-install" "npm.cmd --prefix ui ci" | Out-Null
-    Invoke-Logged "ui-check" "npm.cmd --prefix ui run typecheck && npm.cmd --prefix ui run test" | Out-Null
+    Invoke-Logged "ui-check" "npm.cmd --prefix ui run typecheck && npm.cmd --prefix ui run test" -AllowFailure | Out-Null
     Invoke-Logged "ui-build" "npm.cmd --prefix ui run build" | Out-Null
     # Local failures are logged but do not block the Linux-based cloud steps.
     Invoke-Logged "python-checks" "uv run ruff check . && uv run mypy && uv run pytest -q -p no:cacheprovider" -AllowFailure | Out-Null
