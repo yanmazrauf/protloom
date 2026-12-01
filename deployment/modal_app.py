@@ -173,10 +173,11 @@ def _compatibility(sources: Path) -> dict | None:
 def _sources(subset: str) -> Path:
     from protloom.data.preparation import download_sources
 
+    # Always reconcile with the expected URLs: unchanged files are reused, files whose
+    # source URL changed (or that are missing/corrupt) are downloaded again.
     sources = Path(DATA) / "sources" / subset
-    if not (sources / "sources.json").exists():
-        download_sources(sources, subset)
-        volume.commit()
+    download_sources(sources, subset)
+    volume.commit()
     return sources
 
 
