@@ -19,6 +19,7 @@ import argparse
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -116,6 +117,32 @@ def compatibility_check(
     }
 
 
+COMPAT_MIN_COSINE = 0.99
+
+
+def compat_sample(records: list, n: int, max_length: int) -> dict[str, str]:
+    """Deterministic sample spanning the length range plus sequences with X/U/Z/O/B."""
+    ordered = sorted(
+        (r for r in records if len(r.sequence) <= max_length),
+        key=lambda r: (len(r.sequence), r.accession),
+    )
+    step = max(1, len(ordered) // max(n, 1))
+    sample = ordered[::step][:n]
+    sample += [r for r in ordered if _RARE.search(r.sequence) or "X" in r.sequence][:4]
+    return {r.accession: r.sequence for r in sample}
+
+
+def compatibility_verdict(result: dict[str, Any]) -> str:
+    """Manifest string: ``verified: <fingerprint> ...`` only if every sampled protein
+    agrees with its published vector at cosine >= COMPAT_MIN_COSINE."""
+    min_cos, mean_cos = float(result["min_cosine"]), float(result["mean_cosine"])
+    status = "verified" if min_cos >= COMPAT_MIN_COSINE else "failed"
+    return (
+        f"{status}: {FINGERPRINT} n={result['n']} min_cos={min_cos:.4f} "
+        f"mean_cos={mean_cos:.4f} threshold={COMPAT_MIN_COSINE}"
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     from protloom.data.preparation import SOURCE_FILES, H5Embeddings, iter_fasta
 
@@ -133,17 +160,12 @@ def main(argv: list[str] | None = None) -> None:
         print(download_model(args.dest))
         return
     records = list(iter_fasta(args.sources / SOURCE_FILES["fasta"]))
-    # Deterministic sample spanning short, long and X/U-containing sequences.
-    records.sort(key=lambda r: len(r.sequence))
-    step = max(1, len(records) // args.n)
-    sample = [r for r in records[::step] if len(r.sequence) <= args.max_length][: args.n]
-    sample += [r for r in records if _RARE.search(r.sequence) or "X" in r.sequence][:4]
-    sequences = {r.accession: r.sequence for r in sample}
+    sequences = compat_sample(records, args.n, args.max_length)
     published = H5Embeddings(args.sources / SOURCE_FILES["embeddings"]).load(sequences)
     result = compatibility_check(
         ProtT5Encoder(args.model_dir), sequences, published, args.max_length
     )
-    print(json.dumps(result, indent=2))
+    print(json.dumps({**result, "verdict": compatibility_verdict(result)}, indent=2))
 
 
 if __name__ == "__main__":

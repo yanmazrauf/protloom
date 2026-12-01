@@ -175,6 +175,8 @@ def apply_update(
     *,
     do_publish: bool = False,
     kind: SnapshotKind = "production",
+    compatibility: str | None = None,
+    cutoff: str | None = None,
 ) -> tuple[Path, UpdatePlan]:
     """Build a new snapshot from downloaded sources with embedding reuse; optionally
     publish after validation. Missing embeddings are reported (coverage), never invented;
@@ -219,7 +221,8 @@ def apply_update(
             name="UniProt per-protein ProtT5-XL-U50 embeddings",
             revision=release,
             fingerprint=PUBLISHED_FINGERPRINT,
-            compatibility=previous.manifest.encoder.compatibility if previous else None,
+            compatibility=compatibility
+            or (previous.manifest.encoder.compatibility if previous else None),
         )
         path, _ = build_snapshot(
             root,
@@ -229,6 +232,7 @@ def apply_update(
             embeddings,
             encoder,
             method,
+            cutoff=cutoff,
         )
     finally:
         if previous is not None:

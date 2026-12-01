@@ -22,6 +22,19 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 | `Worker` (inference) | L4 GPU (override `PROTLOOM_WORKER_GPU`), 4 vCPU, 16 GiB | 0–1, 120 s idle | 300 s |
 | `operate` (maintenance) | 4 vCPU, 32 GiB, volume writer | 0–1 | 6 h |
 
+## Scripted path (Windows)
+
+`deployment/cloud.ps1` runs every step below in order. It pushes to GitHub, runs the
+local checks, creates the volume and secret, downloads the models, builds the yeast
+snapshot and research data, runs the smoke test and the pilot, and deploys. Each step is
+idempotent, and the run stops at the first failed cloud step. It writes
+`data/cloud/run-*.log` and one JSON file per step. `-Only <stage>` reruns a single stage
+(`github`, `test`, `setup`, `models`, `data`, `research`, `smoke`, `pilot`, `deploy`).
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget
+```
+
 ## 1. One-time setup
 
 ```powershell

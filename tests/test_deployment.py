@@ -21,7 +21,13 @@ def modal_app():
 
 
 def test_costly_actions_require_explicit_budget_confirmation(modal_app):
-    assert {"download-models", "build-snapshot"} == modal_app.COSTLY
+    assert {
+        "download-models",
+        "build-snapshot",
+        "build-research",
+        "smoke",
+        "pilot",
+    } == modal_app.COSTLY
     with pytest.raises(SystemExit, match="confirm-budget"):
         modal_app.main.info.raw_f(action="build-snapshot")
 

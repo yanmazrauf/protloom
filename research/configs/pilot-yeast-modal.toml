@@ -1,0 +1,21 @@
+# Pilot 1 on Modal (paths on the protloom-data volume). Controlled retrospective subset:
+# S. cerevisiae reviewed proteins; reference = experimental annotations dated <= cutoff;
+# targets = proteins gaining experimental annotations after the cutoff in the *current*
+# SGD GAF. Not the official CAFA5 benchmark. Embeddings come from the current UniProt
+# release (the pretrained encoder is not time-blind).
+name = "pilot1-yeast"
+snapshot = "/data/research/snapshots/research-yeast-2022"
+targets = "/data/benchmarks/yeast-2022/targets.tsv"
+known = "/data/benchmarks/yeast-2022/known.tsv"
+ground_truth = "/data/benchmarks/yeast-2022/ground_truth.tsv"
+output = "/data/results/pilot1-yeast"
+model_dir = "/data/models"
+limit_proteins = 200
+methods = ["adaptive", "function_conditioned", "fixed", "nearest", "knn", "knn_candidates",
+           "frequency", "lightgbm"]
+lightgbm_pseudo_queries = 100
+
+[evaluation]
+bootstrap = 100
+seed = 0
+top_k = 10
