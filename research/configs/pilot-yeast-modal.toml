@@ -17,5 +17,6 @@ lightgbm_pseudo_queries = 100
 
 [evaluation]
 bootstrap = 100
+bootstrap_categories = ["PK"]
 seed = 0
 top_k = 10

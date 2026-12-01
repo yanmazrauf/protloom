@@ -248,7 +248,7 @@ def evaluate_run(run_dir: Path, config) -> dict:
             "targets": len(gt),
             "fmax": {m: fmax_by_namespace(results, m) for m in config.methods},
         }
-        if config.evaluation.bootstrap:
+        if config.evaluation.bootstrap and category in config.evaluation.bootstrap_categories:
             report["bootstrap"][category] = {
                 f"{a}-vs-{b}": paired_bootstrap(
                     obo,

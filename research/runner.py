@@ -47,6 +47,7 @@ class EvaluationSettings(BaseModel):
     seed: int = 0
     contrasts: list[tuple[str, str]] = [("adaptive", "fixed"), ("adaptive", "function_conditioned")]
     top_k: int = 10
+    bootstrap_categories: list[str] = ["PK"]
 
 
 class RunConfig(BaseModel):
@@ -126,7 +127,14 @@ def _versions() -> dict[str, str]:
     return out
 
 
-def run(config: RunConfig, scorer_factory: Callable[[], Scorer] | None = None) -> Path:
+def run(
+    config: RunConfig,
+    scorer_factory: Callable[[], Scorer] | None = None,
+    checkpoint: Callable[[], None] | None = None,
+    checkpoint_every: int = 10,
+) -> Path:
+    """Run all targets × methods; ``checkpoint`` (e.g. a volume commit) is called every
+    ``checkpoint_every`` targets so an interrupted run resumes from saved progress."""
     snapshot = Snapshot(config.snapshot, verify=True)
     if snapshot.manifest.kind == "production":
         raise ValueError("Research runs must use a research (or fixture/subset) snapshot")
@@ -163,7 +171,9 @@ def run(config: RunConfig, scorer_factory: Callable[[], Scorer] | None = None) -
 
     started = datetime.now(UTC).isoformat(timespec="seconds")
     with progress_path.open("a", encoding="utf-8") as progress:
-        for protein in targets:
+        for index, protein in enumerate(targets, start=1):
+            if checkpoint is not None and index % checkpoint_every == 0:
+                checkpoint()
             query, reason = _query(
                 snapshot, benchmark.known.get(protein, set()), protein, config.aspects
             )

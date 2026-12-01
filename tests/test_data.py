@@ -282,3 +282,48 @@ def test_fasta_iterator_handles_wrapped_sequences(tmp_path):
     records = list(iter_fasta(path))
     assert [r.sequence for r in records] == ["MKVLLA", "MMM"]
     assert [r.reviewed for r in records] == [True, False]
+
+
+def test_build_fails_clearly_when_no_annotations_match(tmp_path):
+    from protloom.data.preparation import SourceFiles, build_snapshot
+    from protloom.data.synthetic import FIXTURE_ENCODER, write_fixture_sources
+
+    sources = write_fixture_sources(tmp_path / "src")
+    with gzip.open(sources.gaf[0], "rt") as handle:
+        lines = handle.read().replace("UniProtKB\t", "SGD\t")
+    with gzip.open(sources.gaf[0], "wt") as handle:
+        handle.write(lines)
+    from protloom.data.preparation import H5Embeddings
+
+    h5 = H5Embeddings(tmp_path / "src" / "per-protein.h5")
+    with pytest.raises(SnapshotError, match="No GAF annotations matched"):
+        build_snapshot(
+            tmp_path / "ref",
+            "x",
+            "real_subset",
+            SourceFiles(fasta=sources.fasta, gaf=sources.gaf, obo=sources.obo),
+            lambda recs: h5.load(r.accession for r in recs),
+            FIXTURE_ENCODER,
+            MethodConfig(),
+        )
+    assert not (tmp_path / "ref" / "snapshots" / "x").exists()
+
+
+def test_download_sources_reuses_unchanged_files(tmp_path, monkeypatch):
+    import protloom.data.preparation as prep
+
+    calls = []
+
+    def fake_download(url, dest, expected_sha256=None, retries=3):
+        calls.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(url)
+        return prep.sha256_file(dest)
+
+    monkeypatch.setattr(prep, "download", fake_download)
+    prep.download_sources(tmp_path, "yeast")
+    first = len(calls)
+    prep.download_sources(tmp_path, "yeast")
+    assert len(calls) == first  # nothing re-downloaded
+    record = json.loads((tmp_path / "sources.json").read_text())
+    assert any("goa_yeast.gaf.gz" in f["url"] for f in record["files"])

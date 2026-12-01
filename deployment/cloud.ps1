@@ -18,6 +18,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$Only = @($Only | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -121,6 +122,7 @@ if (Should-Run "research") { Invoke-Modal "build-research" ("--action build-rese
 if (Should-Run "smoke")    { Invoke-Modal "smoke" "--action smoke" }
 if (Should-Run "pilot")    {
     Invoke-Modal "pilot" "--action pilot"
+    Invoke-Modal "evaluate" "--action evaluate"
     Invoke-Logged "pilot-results" "uv run modal volume get --force protloom-data results/pilot1-yeast data/cloud/" -AllowFailure | Out-Null
 }
 
@@ -132,7 +134,7 @@ if (Should-Run "deploy") {
     if ($LASTEXITCODE -ne 0) { throw "Step failed: secret update" }
     Write-Log "`n== secret updated: prediction enabled"
     Invoke-Logged "deploy" "uv run modal deploy deployment/modal_app.py" | Out-Null
-    $url = (Select-String -Path $Log -Pattern "https://[a-z0-9-]+--protloom-mcp[a-z0-9-]*\.modal\.run" |
+    $url = (Select-String -Path $Log -Pattern "https://[a-z0-9-]+--protloom-mcp(?!-dev)[a-z0-9.-]*\.modal\.run" |
         Select-Object -Last 1).Matches.Value
     if (-not $url) { throw "Could not find the endpoint URL in the deploy output" }
     Write-Log ("endpoint: " + $url)

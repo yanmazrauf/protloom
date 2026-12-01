@@ -31,7 +31,7 @@ UI_HTML = REPO / "src" / "protloom" / "mcp" / "static" / "analysis.html"
 # Candidate resources; replace with profiled values before public use (spec §7.1).
 WORKER_GPU = os.environ.get("PROTLOOM_WORKER_GPU", "L4") or None
 WORKER_CPU, WORKER_MEMORY_MB, WORKER_TIMEOUT_S = 4.0, 16384, 300
-PILOT_GPU, PILOT_TIMEOUT_S = "L4", 4 * 3600
+PILOT_GPU, PILOT_TIMEOUT_S = "L4", 6 * 3600
 
 app = modal.App(APP_NAME)
 volume = modal.Volume.from_name(VOLUME_NAME)
@@ -349,26 +349,40 @@ def smoke(accession: str = "") -> dict:
     retries=0,
 )
 def pilot(config_name: str = "pilot-yeast-modal.toml") -> dict:
-    """Research pilot with the shared engine and real TabICL; resumable on the volume."""
-    from research.evaluation import evaluate_run
+    """Research pilot predictions with the shared engine and real TabICL (GPU).
+
+    Progress is committed to the volume every 10 targets; rerunning resumes."""
     from research.runner import RunConfig, run
 
     config = RunConfig.load(Path("/root/research/configs") / config_name, base=Path("/root"))
-    out = run(config)
-    volume.commit()
-    report = evaluate_run(out, config)
+    out = run(config, checkpoint=volume.commit)
     volume.commit()
     manifest = json.loads((out / "run.json").read_text())
-    return {
-        "run": {
-            k: manifest[k]
-            for k in ("status_counts", "method_seconds", "model", "lightgbm_training", "targets")
-        },
-        "metrics": report,
-    }
+    keys = ("status_counts", "method_seconds", "model", "lightgbm_training", "targets")
+    return {k: manifest[k] for k in keys}
 
 
-COSTLY = {"download-models", "build-snapshot", "build-research", "smoke", "pilot"}
+@app.function(
+    image=ops_image,
+    volumes={DATA: volume},
+    cpu=4.0,
+    memory=16384,
+    max_containers=1,
+    timeout=3 * 3600,
+    retries=0,
+)
+def evaluate(config_name: str = "pilot-yeast-modal.toml") -> dict:
+    """Official CAFA-PK evaluation, diagnostics and bootstrap of a finished pilot (CPU)."""
+    from research.evaluation import evaluate_run
+    from research.runner import RunConfig
+
+    config = RunConfig.load(Path("/root/research/configs") / config_name, base=Path("/root"))
+    report = evaluate_run(config.output, config)
+    volume.commit()
+    return report
+
+
+COSTLY = {"download-models", "build-snapshot", "build-research", "smoke", "pilot", "evaluate"}
 
 
 @app.local_entrypoint()
@@ -392,6 +406,8 @@ def main(
         result = smoke.remote(accession)
     elif action == "pilot":
         result = pilot.remote()
+    elif action == "evaluate":
+        result = evaluate.remote()
     else:
         result = operate.remote(action, subset, snapshot_id, cutoff)
     text = json.dumps(result, indent=2, default=str)

@@ -263,7 +263,8 @@ SUBSETS: dict[str, dict[str, str]] = {
     "yeast": {
         "fasta": "https://rest.uniprot.org/uniprotkb/stream?format=fasta&compressed=true"
         "&query=%28reviewed%3Atrue%29+AND+%28organism_id%3A559292%29",
-        "gaf": "https://current.geneontology.org/annotations/sgd.gaf.gz",
+        # GOA proteome file: UniProtKB identifiers (the SGD GAF uses SGD IDs instead).
+        "gaf": "https://ftp.ebi.ac.uk/pub/databases/GO/goa/YEAST/goa_yeast.gaf.gz",
     },
     "human": {
         "fasta": "https://rest.uniprot.org/uniprotkb/stream?format=fasta&compressed=true"
@@ -293,11 +294,28 @@ SOURCE_FILES = {
 
 
 def download_sources(dest: Path, subset: str) -> Path:
-    """Download official files for ``subset`` and write ``sources.json`` provenance."""
+    """Download official files for ``subset`` and write ``sources.json`` provenance.
+
+    A file already downloaded from the same URL (and still matching its recorded digest)
+    is reused; files whose source URL changed are fetched again.
+    """
     urls = {**SUBSETS[subset], **COMMON_SOURCES}
+    previous: dict[str, dict] = {}
+    if (dest / "sources.json").exists():
+        recorded = json.loads((dest / "sources.json").read_text(encoding="utf-8"))
+        previous = {f["name"]: f for f in recorded.get("files", [])}
     records = []
     for key, url in urls.items():
         target = dest / SOURCE_FILES[key]
+        old = previous.get(key)
+        if (
+            old
+            and old.get("url") == url
+            and target.exists()
+            and sha256_file(target) == old.get("sha256")
+        ):
+            records.append(old)
+            continue
         digest = download(url, target)
         records.append(
             {
@@ -454,6 +472,11 @@ def _build_into(
                 continue  # research snapshots never contain post-cutoff annotations
             annotations.append((rec, go_id, aspect))
     report.annotations = len(annotations)
+    if not annotations:
+        raise SnapshotError(
+            "No GAF annotations matched the reference proteins (expected UniProtKB "
+            "identifiers in GAF columns 1-2)"
+        )
 
     # Label matrices over vector rows.
     direct_sets: dict[int, set[str]] = {}
