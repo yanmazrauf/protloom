@@ -122,6 +122,7 @@ def make_service(
     backend=None,
     env=Environment.LOCAL,
     rpm=60,
+    generative=False,
 ):
     settings = RuntimeSettings(
         environment=env,
@@ -129,6 +130,7 @@ def make_service(
         live_providers=live,
         prediction_enabled=enabled,
         requests_per_minute=rpm,
+        generative_enrichment=generative,
     )
     method = MethodConfig()
     registry = SnapshotRegistry(reference_root)
@@ -258,7 +260,7 @@ def test_mcp_tools_resource_and_structured_results(reference_root):
                 "predict_functions", {"accession": "X0S030", "aspects": ["MF"]}
             )
             payload = result.structured_content
-            assert payload["status"] == "ok" and payload["schema_version"] == "1.0"
+            assert payload["status"] == "ok" and payload["schema_version"] == "1.1"
             assert payload["predictions"][0]["predictions"]
             text = result.content[0].text
             assert "model scores" in text and "DEMO DATA" in text
@@ -323,3 +325,92 @@ def test_streamable_http_with_access_token(reference_root):
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+# ------------------------------------------------------------------ optional evidence mode
+
+
+def test_enrichment_request_without_capability_returns_standard_once(reference_root):
+    calls = []
+    registry = SnapshotRegistry(reference_root)
+
+    def backend(request):
+        calls.append(request)
+        return run_prediction(request, registry, MethodConfig(), lambda: ridge_scorer)
+
+    service = make_service(reference_root, backend=backend)
+    result = service.predict(
+        ProteinQuery(accession="X0S030", aspects=["MF"], generative_enrichment=True)
+    )
+    assert len(calls) == 1 and calls[0].generative_allowed is False  # no extra work
+    ev = result.evidence
+    assert (ev.requested_mode, ev.effective_mode, ev.generative_capability) == (
+        "generative_enrichment",
+        "standard",
+        False,
+    )
+    gen = {c.source.value: c for c in ev.channels}["generative"]
+    assert gen.status.value == "disabled"
+    assert any("not applied" in w for w in result.warnings)
+
+
+def test_enrichment_with_capability_but_no_artifact_is_unavailable(reference_root):
+    service = make_service(reference_root, generative=True)
+    result = service.predict(
+        ProteinQuery(accession="X0S030", aspects=["MF"], generative_enrichment=True)
+    )
+    assert result.status == Status.OK and result.evidence.generative_capability
+    gen = {c.source.value: c for c in result.evidence.channels}["generative"]
+    assert gen.status.value == "unavailable" and result.evidence.effective_mode == "standard"
+    assert result.predictions[0].predictions  # meaningful standard fallback
+
+
+def test_budget_blocked_enrichment_never_reaches_worker(reference_root):
+    service = make_service(
+        reference_root, enabled=False, backend=lambda r: pytest.fail("worker invoked")
+    )
+    result = service.predict(ProteinQuery(accession="X0S030", generative_enrichment=True))
+    assert result.status == Status.CAPACITY_EXHAUSTED
+    assert result.evidence.channels[0].status.value == "budget_blocked"
+
+
+def test_comparison_keeps_the_requested_mode(reference_root):
+    calls = []
+    registry = SnapshotRegistry(reference_root)
+
+    def backend(request):
+        calls.append(request.generative_enrichment)
+        return run_prediction(request, registry, MethodConfig(), lambda: ridge_scorer)
+
+    service = make_service(reference_root, backend=backend)
+    base = service.predict(ProteinQuery(accession="X0S030", aspects=["BP"]))
+    term = base.predictions[0].predictions[0].go_id
+    calls.clear()
+    comparison = service.compare(
+        ProteinQuery(accession="X0S030", aspects=["BP"], generative_enrichment=True), [term]
+    )
+    assert calls == [True, True] and comparison.comparable
+
+
+def test_mcp_exposes_single_optional_setting(reference_root):
+    settings = RuntimeSettings(reference_root=reference_root, live_providers=False)
+    mcp = create_server(make_service(reference_root), settings)
+
+    async def scenario():
+        async with Client(mcp) as client:
+            tools = {t.name: t for t in await client.list_tools()}
+            for name in ("predict_functions", "compare_predictions"):
+                prop = tools[name].input_schema["properties"]["generative_enrichment"]
+                assert prop["type"] == "boolean" and prop["default"] is False
+            for name in ("search_proteins", "analyze_protein"):
+                assert "generative_enrichment" not in tools[name].input_schema["properties"]
+            result = await client.call_tool(
+                "predict_functions",
+                {"accession": "X0S030", "aspects": ["MF"], "generative_enrichment": True},
+            )
+            text = result.content[0].text
+            assert "Mode: standard (requested generative_enrichment; not applied)" in text
+            evidence = result.structured_content["evidence"]
+            assert evidence["requested_mode"] == "generative_enrichment"
+
+    asyncio.run(scenario())

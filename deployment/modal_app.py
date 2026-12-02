@@ -70,6 +70,22 @@ ops_image = (
 )
 
 
+# Research-only structure preparation: Foldseek (official static build, GPLv3) is installed
+# here only, never in the serving images; its version is recorded in the artifact.
+FOLDSEEK = "/usr/local/bin/foldseek"
+structure_image = (
+    _base.apt_install("git", "wget")
+    .run_commands(
+        "wget -q https://mmseqs.com/foldseek/foldseek-linux-avx2.tar.gz -O /tmp/foldseek.tar.gz",
+        "tar -xzf /tmp/foldseek.tar.gz -C /opt && ln -s /opt/foldseek/bin/foldseek /usr/local/bin/",
+        "sha256sum /tmp/foldseek.tar.gz > /opt/foldseek/TARBALL_SHA256 && rm /tmp/foldseek.tar.gz",
+    )
+    .uv_sync(str(REPO), frozen=True, extra_options="--no-default-groups")
+    .env({"HF_HUB_OFFLINE": "0"})
+    .add_local_python_source("protloom")
+)
+
+
 @app.cls(
     image=worker_image,
     gpu=WORKER_GPU,
@@ -305,6 +321,97 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
 
 
 @app.function(
+    image=structure_image,
+    volumes={DATA: volume},
+    cpu=8.0,
+    memory=16384,
+    max_containers=1,
+    timeout=4 * 3600,
+    retries=0,
+)
+def build_structures(version: str = "") -> dict:
+    """Structure evidence artifact for the active snapshot's proteins (research-first).
+
+    AlphaFold DB models via the official API, kept only on exact full-length sequence
+    match; Foldseek all-vs-all; written to the product and research artifact roots."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    from protloom.data import snapshots
+    from protloom.data.artifacts import artifact_dir, build_structure_artifact, fetch_afdb_models
+
+    root = Path(DATA)
+    active = snapshots.active_snapshot_id(root)
+    if not active:
+        raise ValueError("No active snapshot; build and publish one first")
+    snap = snapshots.Snapshot(snapshots.snapshot_path(root, active))
+    expected = snap.store.accession_hashes()
+    version = version or f"afdb-{active}"
+    models = root / "structure-work" / active / "models"  # cached on the volume for retries
+    counts = fetch_afdb_models(expected, models, workers=16)
+    volume.commit()
+    work = Path(tempfile.mkdtemp(prefix="structures-"))
+    tsv = work / "aln.tsv"
+    subprocess.run(  # noqa: S603
+        [
+            FOLDSEEK,
+            "easy-search",
+            str(models),
+            str(models),
+            str(tsv),
+            str(work / "tmp"),
+            "--format-output",
+            "query,target,prob,alntmscore,qcov,tcov,evalue",
+            "--threads",
+            "8",
+            "-e",
+            "0.001",
+            "--max-seqs",
+            "300",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    fs_version = subprocess.run(  # noqa: S603 - fixed binary and arguments
+        [FOLDSEEK, "version"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    tarball = Path("/opt/foldseek/TARBALL_SHA256").read_text().split()[0]
+    path = build_structure_artifact(
+        root,
+        version,
+        models,
+        tsv,
+        expected_hashes=expected,
+        foldseek_version=f"{fs_version} (tarball sha256 {tarball})",
+        sources=[
+            {
+                "name": "AlphaFold DB",
+                "url": "https://alphafold.ebi.ac.uk/api/prediction",
+                "retrieved_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            },
+            {"name": "snapshot", "release": active},
+        ],
+    )
+    research = artifact_dir(root / "research", "structure", version)
+    if not research.exists():
+        research.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(path, research)
+    volume.commit()
+    manifest = json.loads((path / "manifest.json").read_text())
+    return {
+        "artifact": version,
+        "fetch": counts,
+        "counts": manifest["counts"],
+        "foldseek": manifest["parameters"]["foldseek_version"],
+    }
+
+
+@app.function(
     image=ops_image,
     volumes={DATA: volume.read_only()},
     cpu=2.0,
@@ -383,7 +490,15 @@ def evaluate(config_name: str = "pilot-yeast-modal.toml") -> dict:
     return report
 
 
-COSTLY = {"download-models", "build-snapshot", "build-research", "smoke", "pilot", "evaluate"}
+COSTLY = {
+    "download-models",
+    "build-snapshot",
+    "build-research",
+    "build-structures",
+    "smoke",
+    "pilot",
+    "evaluate",
+}
 
 
 @app.local_entrypoint()
@@ -395,6 +510,7 @@ def main(
     accession: str = "",
     confirm_budget: bool = False,
     out: str = "",
+    config: str = "pilot-yeast-modal.toml",
 ) -> None:
     if action in COSTLY and not confirm_budget:
         raise SystemExit(
@@ -406,9 +522,11 @@ def main(
     if action == "smoke":
         result = smoke.remote(accession)
     elif action == "pilot":
-        result = pilot.remote()
+        result = pilot.remote(config)
     elif action == "evaluate":
-        result = evaluate.remote()
+        result = evaluate.remote(config)
+    elif action == "build-structures":
+        result = build_structures.remote(snapshot_id)
     else:
         result = operate.remote(action, subset, snapshot_id, cutoff)
     text = json.dumps(result, indent=2, default=str)

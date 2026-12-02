@@ -41,7 +41,11 @@ from protloom.schemas import (
     Annotation,
     AnnotationOrigin,
     AspectPredictions,
+    CandidateOrigin,
+    ChannelReport,
+    ChannelStatus,
     ComparisonResult,
+    EvidenceStatus,
     ProteinCandidate,
     ProteinQuery,
     ResolutionStatus,
@@ -75,6 +79,8 @@ class PredictionRequest(BaseModel):
     negated: list[str] = Field(default_factory=list)
     aspects: list[Aspect]
     limit: int
+    generative_enrichment: bool = False  # requested by the user
+    generative_allowed: bool = False  # server-side capability decision (never client-set)
 
 
 class PredictionResponse(BaseModel):
@@ -85,6 +91,8 @@ class PredictionResponse(BaseModel):
     versions: Versions | None = None
     timing_ms: dict[str, float] = Field(default_factory=dict)
     embedding: str | None = None  # "reused" | "encoded"
+    channels: list[ChannelReport] = Field(default_factory=list)
+    effective_mode: Literal["standard", "generative_enrichment"] = "standard"
 
 
 PredictionBackend = Callable[[PredictionRequest], PredictionResponse]
@@ -259,7 +267,10 @@ class ProtLoomService:
                 status=Status.NOT_READY, message="No validated reference snapshot is active."
             ), None
         result = AnalysisResult(
-            status=Status.OK, versions=_versions(snapshot), lookup_time=datetime.now(UTC)
+            status=Status.OK,
+            versions=_versions(snapshot),
+            lookup_time=datetime.now(UTC),
+            evidence=EvidenceStatus(generative_capability=self.settings.generative_enrichment),
         )
         sequence: str | None = None
         if query.sequence:
@@ -513,6 +524,10 @@ class ProtLoomService:
     def _run(
         self, query: ProteinQuery, result: AnalysisResult, sequence: str, snapshot_id: str
     ) -> AnalysisResult:
+        result.evidence = EvidenceStatus(
+            requested_mode="generative_enrichment" if query.generative_enrichment else "standard",
+            generative_capability=self.settings.generative_enrichment,
+        )
         if self.backend is None:
             result.status = Status.MODEL_UNAVAILABLE
             result.message = "No prediction backend is configured."
@@ -520,6 +535,14 @@ class ProtLoomService:
         refusal = self.gate.acquire()
         if refusal:
             result.status, result.message = Status.CAPACITY_EXHAUSTED, refusal
+            if query.generative_enrichment:
+                result.evidence.channels = [
+                    ChannelReport(
+                        source=CandidateOrigin.GENERATIVE,
+                        status=ChannelStatus.BUDGET_BLOCKED,
+                        reason=refusal,
+                    )
+                ]
             return result
         known, negated = self._known_terms(result)
         request = PredictionRequest(
@@ -531,6 +554,8 @@ class ProtLoomService:
             negated=negated,
             aspects=query.aspects,
             limit=min(query.limit, self.method.limits.max_results),
+            generative_enrichment=query.generative_enrichment,
+            generative_allowed=self.settings.generative_enrichment,
         )
         start = time.perf_counter()
         try:
@@ -550,6 +575,21 @@ class ProtLoomService:
         if response.versions:
             result.versions = response.versions
         result.timing_ms = response.timing_ms
+        result.evidence.channels = response.channels
+        result.evidence.effective_mode = response.effective_mode
+        if query.generative_enrichment and response.effective_mode != "generative_enrichment":
+            reason = next(
+                (
+                    c.reason
+                    for c in response.channels
+                    if c.source == CandidateOrigin.GENERATIVE and c.reason
+                ),
+                None,
+            )
+            result.warnings.append(
+                "Generative enrichment was requested but not applied; "
+                f"standard analysis shown ({reason or 'unavailable'})."
+            )
         return result
 
     def compare(self, query: ProteinQuery, additional: list[str]) -> ComparisonResult:
@@ -571,6 +611,7 @@ class ProtLoomService:
         comparable = (
             before.versions.snapshot_id == after.versions.snapshot_id
             and before.versions.method_fingerprint == after.versions.method_fingerprint
+            and before.evidence.effective_mode == after.evidence.effective_mode
         )
         return ComparisonResult(
             status=Status.OK,
@@ -583,7 +624,9 @@ class ProtLoomService:
             ],
             changes=align_changes(before, after),
             comparable=comparable,
-            message=None if comparable else "Snapshots or methods differ; scores not comparable.",
+            message=None
+            if comparable
+            else "Snapshots, methods or evidence modes differ; scores not comparable.",
         )
 
 
@@ -676,7 +719,7 @@ def run_prediction(
     embed_ms = (time.perf_counter() - start) * 1000
     try:
         scorer = scorer_factory()
-        engine = Engine(snapshot, method, scorer)
+        engine = Engine(snapshot, method, scorer, generative_allowed=request.generative_allowed)
         result = engine.predict(
             EngineQuery(
                 vector=vector,
@@ -686,6 +729,7 @@ def run_prediction(
                 negated=frozenset(request.negated),
                 accession=request.accession,
                 limit=request.limit,
+                generative_enrichment=request.generative_enrichment,
             )
         )
     except ModelUnavailableError as exc:
@@ -697,4 +741,6 @@ def run_prediction(
         versions=_versions(snapshot, method, model),
         timing_ms={"embedding": embed_ms, **result.timing_ms},
         embedding=embedding,
+        channels=result.channels,
+        effective_mode=result.effective_mode,
     )

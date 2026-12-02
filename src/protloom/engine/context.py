@@ -261,7 +261,15 @@ def select_context(
     s: float,
     category: Category,
     bag: int = 0,
+    structure_weight: float = 0.0,
 ) -> Selection:
+    """Allocate and rank rows under the policy and budget.
+
+    ``structure_weight`` (λ) blends normalized structural support T(p, q) into the
+    relevance of rows whose protein has validated structural evidence relative to the
+    query: ``R' = (1 − λ)·R + λ·T``. Rows without structural evidence keep ``R`` (missing
+    evidence is not penalized); λ = 0 reproduces the standard ranking exactly.
+    """
     cfg = state.method.context
     budget = cfg.budget
     seed = state.seed + 1000 * bag
@@ -279,6 +287,11 @@ def select_context(
     score = np.zeros(len(pool))
     for key, weight in rel_weights.items():
         score += weight * comps[key]
+    if structure_weight > 0:
+        structural = state.structure_scores()
+        t_score = np.asarray([structural.get(int(r), np.nan) for r in pool.rows])
+        has = np.isfinite(t_score)
+        score[has] = (1 - structure_weight) * score[has] + structure_weight * t_score[has]
     tiebreak = _row_hash(seed, pool.rows, pool.cols, "tie")
     if policy == SelectionPolicy.FIXED:
         score = tiebreak  # seeded random order: no relevance ranking

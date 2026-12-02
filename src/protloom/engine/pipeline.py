@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 import numpy as np
 
@@ -13,6 +14,7 @@ from protloom.config import MethodConfig, SelectionPolicy
 from protloom.data.snapshots import Snapshot
 from protloom.engine.candidates import Candidate, generate_candidates
 from protloom.engine.context import build_pools, select_context, visible_for
+from protloom.engine.evidence import resolve_optional_evidence, structure_quality
 from protloom.engine.features import (
     PairInputs,
     compute_pair_inputs,
@@ -29,9 +31,14 @@ from protloom.engine.predictor import Scorer, propagate_scores
 from protloom.engine.request import RequestState
 from protloom.ontology import Aspect
 from protloom.schemas import (
+    OPTIONAL_SOURCES,
     AspectOutcome,
     AspectPredictions,
+    CandidateOrigin,
+    ChannelReport,
+    ChannelStatus,
     ContextSummary,
+    EvidenceSummary,
     Prediction,
     PredictionEvidence,
     SupportingNeighbor,
@@ -39,6 +46,13 @@ from protloom.schemas import (
 )
 
 log = logging.getLogger(__name__)
+
+OPTIONAL_LIMITATIONS = {
+    CandidateOrigin.STRUCTURE: "Structural resemblance to annotated proteins (predicted "
+    "AlphaFold DB models); similar structure does not establish equivalent function.",
+    CandidateOrigin.GENERATIVE: "Experimental evidence from vetted generative research "
+    "artifacts; a hypothesis source, not an experimental annotation.",
+}
 
 LIMITATIONS = (
     "Model score from a frozen tabular foundation model conditioned on reference examples; "
@@ -59,6 +73,7 @@ class EngineQuery:
     accession: str | None = None
     exclude_rows: Sequence[int] = ()
     limit: int | None = 20
+    generative_enrichment: bool = False  # request for the optional vetted channel
 
 
 @dataclass
@@ -74,13 +89,30 @@ class AspectInputs:
 class EngineResult:
     aspects: list[AspectPredictions]
     timing_ms: dict[str, float] = field(default_factory=dict)
+    channels: list[ChannelReport] = field(default_factory=list)
+
+    @property
+    def effective_mode(self) -> Literal["standard", "generative_enrichment"]:
+        generative = next(
+            (c for c in self.channels if c.source == CandidateOrigin.GENERATIVE), None
+        )
+        contributed = generative is not None and generative.status == ChannelStatus.AVAILABLE
+        return "generative_enrichment" if contributed else "standard"
 
 
 class Engine:
-    def __init__(self, snapshot: Snapshot, method: MethodConfig, scorer: Scorer) -> None:
+    def __init__(
+        self,
+        snapshot: Snapshot,
+        method: MethodConfig,
+        scorer: Scorer,
+        *,
+        generative_allowed: bool = False,
+    ) -> None:
         self.snapshot = snapshot
         self.method = method
         self.scorer = scorer
+        self.generative_allowed = generative_allowed
 
     def excluded_rows(self, query: EngineQuery) -> np.ndarray:
         """Rows of the query's accession, identical sequences and explicit exclusions."""
@@ -98,6 +130,12 @@ class Engine:
         descriptor = protein_descriptors(
             [query.sequence], query.vector[None, :], snap.pca_mean, snap.pca_components
         )[0]
+        optional = resolve_optional_evidence(
+            snap,
+            self.method,
+            generative_requested=query.generative_enrichment,
+            generative_allowed=self.generative_allowed,
+        )
         return RequestState(
             snapshot=snap,
             method=self.method,
@@ -107,7 +145,29 @@ class Engine:
             knowledge=query_knowledge(snap.ontology, query.known),
             query_not=query.negated,
             seed=self.method.seed,
+            optional=optional,
+            query_row=self._query_row(query),
         )
+
+    def _query_row(self, query: EngineQuery) -> int | None:
+        """The query's own reference row, only if its sequence is identical (structures
+        are tied to an exact sequence)."""
+        if not query.accession:
+            return None
+        record = self.snapshot.store.protein_by_identifier(query.accession)
+        if record is None or record.vector_row is None:
+            return None
+        if record.sequence_sha256 != sequence_sha256(query.sequence):
+            return None
+        return record.vector_row
+
+    def structure_weight(self, state: RequestState) -> float:
+        """λ for the relevance blend: fixed weight, or weight × query structural quality."""
+        cfg = self.method.structure
+        _, scores = state.structure_neighbors()
+        if not scores.size or cfg.weight == 0:
+            return 0.0
+        return cfg.weight * (structure_quality(scores) if cfg.integration == "adaptive" else 1.0)
 
     def predict(self, query: EngineQuery, policy: SelectionPolicy | None = None) -> EngineResult:
         timing: dict[str, float] = {}
@@ -116,12 +176,39 @@ class Engine:
         state = self.request_state(query)
         timing["retrieval"] = (time.perf_counter() - start) * 1000
         results = []
+        contributions: dict[CandidateOrigin, int] = {}
         for aspect in query.aspects:
             t0 = time.perf_counter()
             results.append(self._predict_aspect(state, aspect, policy, query.limit))
+            for origin, n in (
+                results[-1].context.candidate_sources.items() if results[-1].context else []
+            ):
+                contributions[CandidateOrigin(origin)] = (
+                    contributions.get(CandidateOrigin(origin), 0) + n
+                )
             timing[f"aspect_{aspect.value}"] = (time.perf_counter() - t0) * 1000
         timing["total"] = (time.perf_counter() - start) * 1000
-        return EngineResult(aspects=results, timing_ms=timing)
+        return EngineResult(
+            aspects=results, timing_ms=timing, channels=self._channel_reports(state, contributions)
+        )
+
+    def _channel_reports(
+        self, state: RequestState, contributions: dict[CandidateOrigin, int]
+    ) -> list[ChannelReport]:
+        """Per-request optional channel status, refined by actual applicability."""
+        reports = []
+        for origin in (CandidateOrigin.STRUCTURE, CandidateOrigin.GENERATIVE):
+            report = state.optional.reports[origin].model_copy()
+            if report.status == ChannelStatus.AVAILABLE:
+                report.candidates = contributions.get(origin, 0)
+                if origin == CandidateOrigin.STRUCTURE and not state.structure_neighbors()[0].size:
+                    report.status = ChannelStatus.UNAVAILABLE
+                    report.reason = "No validated structure or structural neighbors for this query"
+                elif report.candidates == 0:
+                    report.status = ChannelStatus.INELIGIBLE
+                    report.reason = "No eligible evidence for this protein's candidate functions"
+            reports.append(report)
+        return reports
 
     def prepare_aspect(
         self, state: RequestState, aspect: Aspect, policy: SelectionPolicy
@@ -129,7 +216,8 @@ class Engine:
         """Candidates, query features and per-bag contexts; or an abstention."""
         snap = self.snapshot
         cfg = self.method.context
-        candidates = generate_candidates(state, aspect).candidates
+        pool = generate_candidates(state, aspect)
+        candidates = pool.candidates
         category = state.knowledge.category(aspect)
         cal = snap.manifest.calibration
         k = knowledge_scalar(state.knowledge, aspect, cal.n_ref[aspect])
@@ -153,7 +241,18 @@ class Engine:
         summary = None
         for bag in range(cfg.pu_bags):
             rows = build_pools(state, aspect, candidates, bag)
-            selection = select_context(state, aspect, candidates, rows, policy, k, s, category, bag)
+            selection = select_context(
+                state,
+                aspect,
+                candidates,
+                rows,
+                policy,
+                k,
+                s,
+                category,
+                bag,
+                structure_weight=self.structure_weight(state),
+            )
             n_pos = int(selection.y.sum())
             n_neg = int(len(selection.y) - n_pos)
             summary = ContextSummary(
@@ -169,6 +268,7 @@ class Engine:
                 candidates=len(candidates),
                 unsupported_candidates=0,
                 shortages=selection.shortages,
+                candidate_sources={o.value: n for o, n in pool.contributions.items()},
             )
             if min(n_pos, n_neg) < cfg.min_rows_per_class:
                 return AspectPredictions(
@@ -244,6 +344,19 @@ class Engine:
                         else None,
                         prototype_similarity=round(float(proto), 4) if np.isfinite(proto) else None,
                         related_known_term=cand.related_term,
+                        additional=[
+                            EvidenceSummary(
+                                source=record.source,
+                                score=round(record.score, 4),
+                                score_kind=record.score_kind,
+                                version=record.source_version,
+                                support=list(record.support),
+                                experimental=record.experimental,
+                                limitations=[OPTIONAL_LIMITATIONS[record.source]],
+                            )
+                            for origin, record in sorted(cand.evidence.items())
+                            if origin in OPTIONAL_SOURCES
+                        ],
                     ),
                     limitations=[LIMITATIONS],
                 )

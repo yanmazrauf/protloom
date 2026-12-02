@@ -189,3 +189,51 @@ def test_runner_refuses_product_snapshots(tmp_path):
         ).targets
         == []
     )
+
+
+def test_method_spec_parsing():
+    from research.runner import MethodSpec
+
+    spec = MethodSpec.parse("adaptive+structure-adaptive+generative")
+    assert (spec.base, spec.structure, spec.generative, spec.is_policy) == (
+        "adaptive",
+        "adaptive",
+        True,
+        True,
+    )
+    for bad in ("knn+generative", "adaptive+magic", "fixed+structure-fixed+structure-adaptive"):
+        with pytest.raises(ValueError):
+            MethodSpec.parse(bad)
+
+
+def test_evidence_arms_report_source_recall_and_eligibility(research_setup):
+    from protloom.data.snapshots import Snapshot
+    from tests.test_evidence import make_catalog, make_structure_artifact
+
+    root, path, bench_dir, _, _ = research_setup
+    snap = Snapshot(path)
+    if not (root / "artifacts" / "structure" / "arm-s").exists():
+        make_structure_artifact(snap, "arm-s", range(0, 200))
+        make_catalog(snap, "arm-g")
+    snap.close()
+    methods = ["adaptive", "adaptive+structure-adaptive", "adaptive+generative"]
+    config = _config(
+        root,
+        path,
+        bench_dir,
+        methods,
+        structure={"artifact": "arm-s", "weight": 0.5},
+        generative_artifact="arm-g",
+    )
+    config.output = root / "results-arms"
+    out = run(config, scorer_factory=lambda: ridge_scorer)
+    assert (out / "candidates" / "adaptive+structure-adaptive.tsv").exists()
+    report = evaluate_run(out, config)
+    channels = report["channels"]
+    assert channels["adaptive"]["structure"] == {
+        "disabled": sum(channels["adaptive"]["structure"].values())
+    }
+    assert "available" in channels["adaptive+generative"]["generative"]
+    recall = report["source_recall"]["adaptive+structure-adaptive"]
+    some = next(v for v in recall.values() if v["_denominator"]["truth_terms"])
+    assert "any" in some and 0.0 <= some["any"]["recall_all"] <= 1.0

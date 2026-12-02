@@ -71,6 +71,37 @@ class ModelConfig(_Frozen):
     batch_size: int = Field(8, ge=1)
 
 
+class StructureConfig(_Frozen):
+    """Optional structural evidence (research-first; off by default).
+
+    ``weight`` is the convex weight λ of normalized structural support in the relevance
+    score (``fixed``) or its maximum, scaled by the query's structural evidence quality
+    (``adaptive``). λ = 0 or an unavailable channel reproduces the standard path.
+    """
+
+    enabled: bool = False
+    artifact: str | None = None  # version directory under <root>/artifacts/structure/
+    integration: Literal["fixed", "adaptive"] = "fixed"
+    weight: float = Field(0.0, ge=0, le=1)
+    min_probability: float = Field(0.5, ge=0, le=1)
+    min_alignment_tm: float = Field(0.5, ge=0, le=1)
+    min_coverage: float = Field(0.5, ge=0, le=1)
+    max_neighbors: int = Field(32, ge=1, le=512)
+
+
+class GenerativeConfig(_Frozen):
+    """Optional vetted generative evidence (research extension; fail-closed).
+
+    Used only when the deployment enables the capability, the request asks for it and a
+    validated catalog artifact exists. Contributes candidates only (never labels or
+    features), within the existing per-source and total candidate limits.
+    """
+
+    artifact: str | None = None  # version directory under <root>/artifacts/generative/
+    max_terms: int = Field(16, ge=1, le=128)
+    min_cosine: float = Field(0.0, ge=-1, le=1)
+
+
 class LimitConfig(_Frozen):
     max_sequence_length: int = Field(4000, ge=16)
     min_sequence_length: int = Field(16, ge=1)
@@ -86,6 +117,8 @@ class MethodConfig(_Frozen):
     features: FeatureConfig = FeatureConfig()
     model: ModelConfig = ModelConfig()
     limits: LimitConfig = LimitConfig()
+    structure: StructureConfig = StructureConfig()
+    generative: GenerativeConfig = GenerativeConfig()
 
     @classmethod
     def from_toml(cls, path: Path) -> MethodConfig:
@@ -121,6 +154,7 @@ class RuntimeSettings(_Frozen):
     live_providers: bool = True
     prediction_enabled: bool = False
     public_serving: bool = False
+    generative_enrichment: bool = False  # deployment capability gate (default off)
     access_token: str | None = Field(default=None, repr=False)
     max_concurrent_predictions: int = Field(1, ge=1, le=8)
     requests_per_minute: int = Field(6, ge=1)
@@ -143,6 +177,7 @@ class RuntimeSettings(_Frozen):
             and env.get("PROTLOOM_LIVE_PROVIDERS", "1") != "0",
             "prediction_enabled": _flag("PROTLOOM_PREDICTION_ENABLED"),
             "public_serving": _flag("PROTLOOM_PUBLIC_SERVING"),
+            "generative_enrichment": _flag("PROTLOOM_GENERATIVE_ENRICHMENT"),
         }
         for key, name in [
             ("reference_root", "PROTLOOM_REFERENCE_ROOT"),

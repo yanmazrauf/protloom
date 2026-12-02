@@ -18,6 +18,14 @@ function Evidence({ p }: { p: Prediction }) {
         <p>Function prototype: {e.prototype_support} supporting proteins, similarity {e.prototype_similarity?.toFixed(2)}</p>
       )}
       {e.related_known_term && <p>Related known term: {e.related_known_term}</p>}
+      {e.additional.map((a) => (
+        <p key={a.source}>
+          {a.experimental ? <span className="tag">Experimental evidence</span> : <span className="tag">Structural support</span>}{" "}
+          {a.support.length ? a.support.join(", ") : a.source}
+          {a.version ? ` (${a.version})` : ""}
+          <span className="muted"> — {a.limitations.join(" ")}</span>
+        </p>
+      ))}
       {p.propagated && <p>Score propagated from a more specific scored term.</p>}
       {p.limitations.map((l) => <p key={l} className="muted">{l}</p>)}
     </div>

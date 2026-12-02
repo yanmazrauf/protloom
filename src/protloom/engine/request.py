@@ -16,6 +16,7 @@ from protloom.config import MethodConfig
 from protloom.data.prototypes import cosine_to_sums
 from protloom.data.snapshots import Snapshot
 from protloom.data.vectors import Neighbors
+from protloom.engine.evidence import OptionalEvidence
 from protloom.engine.knowledge import Category, VisibleKnowledge, simulated_visible
 from protloom.engine.labels import excluded_counts
 from protloom.ontology import ROOTS, Aspect
@@ -31,6 +32,8 @@ class RequestState:
     knowledge: VisibleKnowledge
     query_not: frozenset[str] = frozenset()
     seed: int = 0
+    optional: OptionalEvidence = field(default_factory=OptionalEvidence)
+    query_row: int | None = None  # reference row of the query itself (structure lookup)
     query_neighbors: Neighbors = field(init=False)
     _neighbor_cache: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
     _visible_cache: dict[tuple, VisibleKnowledge] = field(default_factory=dict)
@@ -42,6 +45,30 @@ class RequestState:
         self.query_neighbors = self.snapshot.vectors.search(
             self.query_vector[None, :], k, [self._excluded_set]
         )
+
+    # ---------------------------------------------------------------- optional evidence
+
+    def structure_neighbors(self) -> tuple[np.ndarray, np.ndarray]:
+        """Validated structural neighbors of the query (excluded rows removed); empty when
+        the channel is off, unavailable or the query has no validated structure."""
+        if not hasattr(self, "_structure"):
+            empty = (np.zeros(0, dtype=np.int64), np.zeros(0))
+            evidence = self.optional.structure
+            if evidence is None or self.query_row is None:
+                self._structure = empty
+            else:
+                self._structure = evidence.for_row(
+                    self.query_row, self._excluded_set, self.method.structure.max_neighbors
+                )
+        return self._structure
+
+    def structure_scores(self) -> dict[int, float]:
+        rows, scores = self.structure_neighbors()
+        return {int(r): float(s) for r, s in zip(rows, scores, strict=True)}
+
+    def accessions(self, rows: np.ndarray) -> list[str]:
+        records = self.snapshot.store.proteins_by_rows([int(r) for r in rows])
+        return [records[int(r)].accession for r in rows]
 
     # ---------------------------------------------------------------- reference helpers
 

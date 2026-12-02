@@ -7,26 +7,39 @@ type Props = {
   comparison: Comparison | null;
   busy: boolean;
   error: string | null;
-  onCompare?: (terms: string[]) => void;
+  enrichmentAvailable: boolean;
+  onCompare?: (terms: string[], generativeEnrichment: boolean) => void;
 };
 
-export function Compare({ comparison, busy, error, onCompare }: Props) {
+export const ENRICHMENT_HELP =
+  "Include available experimental functional evidence. May take longer; additional evidence is not guaranteed.";
+
+export function Compare({ comparison, busy, error, enrichmentAvailable, onCompare }: Props) {
   const [text, setText] = useState("");
+  const [enrichment, setEnrichment] = useState(false);
   const terms = text.split(/[\s,;]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
   const invalid = terms.filter((t) => !GO.test(t));
   const changes = comparison?.changes.filter((c) => c.change !== "unchanged") ?? [];
   return (
     <section aria-labelledby="cmp-h">
       <h2 id="cmp-h">Compare knowledge</h2>
-      <form className="controls" onSubmit={(e) => { e.preventDefault(); if (onCompare && terms.length && !invalid.length) onCompare(terms); }}>
+      <form className="controls" onSubmit={(e) => { e.preventDefault(); if (onCompare && terms.length && !invalid.length) onCompare(terms, enrichmentAvailable && enrichment); }}>
         <label className="small grow">
           Assume additional GO terms
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="GO:0005515, GO:0006355" aria-invalid={invalid.length > 0} />
         </label>
+        {enrichmentAvailable && (
+          <label className="small toggle" title={ENRICHMENT_HELP}>
+            <input type="checkbox" checked={enrichment} onChange={(e) => setEnrichment(e.target.checked)} aria-describedby="enrichment-help" />
+            Generative enrichment
+            <span id="enrichment-help" className="sr-only">{ENRICHMENT_HELP}</span>
+          </label>
+        )}
         <button type="submit" disabled={!onCompare || busy || !terms.length || invalid.length > 0}>
           {busy ? "Recomputing…" : "Recompute"}
         </button>
       </form>
+      {enrichmentAvailable && enrichment && <p className="muted small">{ENRICHMENT_HELP} Applies to the next recompute.</p>}
       {invalid.length > 0 && <p className="small warn">Not GO identifiers: {invalid.join(", ")}</p>}
       {!onCompare && <p className="muted small">Comparison requires a host that supports tool calls from the view.</p>}
       {error && <p className="small warn" role="alert">{error}</p>}

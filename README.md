@@ -117,6 +117,11 @@ records a failure for any target it cannot score. Primary metrics come from the 
 official CAFA-evaluator-PK, run as a separate process. Pilot and full benchmark runs have
 **not** been executed.
 
+Evidence arms (addendum v1.2) use method names such as `adaptive+structure-adaptive`;
+see `research/configs/pilot-yeast-evidence-modal.toml` and the "Multi-evidence boundary"
+section of [`docs/method.md`](docs/method.md). The structure artifact is built in the
+cloud with `--action build-structures` (AlphaFold DB + Foldseek, metered).
+
 ## Deployment
 
 `deployment/modal_app.py` defines a scale-to-zero CPU MCP endpoint, a single on-demand
@@ -134,5 +139,8 @@ the endpoint requires an access token, and costly actions refuse to run without
   misses in evaluation.
 - The rate limit is per process and applies only to the single-container private
   deployment. It is not a billing cap.
+- Structural evidence applies only to queries whose sequence is identical to a reference
+  protein with an AlphaFold DB model. Generative enrichment is experimental, off by
+  default, and has no vetted catalog yet.
 - License questions about model weights are still open; see `docs/provenance.md`. No
   release license has been chosen.

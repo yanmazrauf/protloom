@@ -25,3 +25,21 @@ export function exportFilename(analysis: Analysis): string {
   const snapshot = (analysis.versions?.snapshot_id ?? "snapshot").replace(/[^A-Za-z0-9._-]/g, "");
   return `protloom-${id}-${snapshot}.tsv`;
 }
+
+/** Companion JSON with provenance and mode metadata for the exported table. */
+export function analysisMetadata(analysis: Analysis): string {
+  return JSON.stringify(
+    {
+      protein: analysis.protein
+        ? { accession: analysis.protein.accession ?? null, name: analysis.protein.display_name, organism: analysis.protein.organism ?? null }
+        : null,
+      versions: analysis.versions ?? null,
+      evidence: analysis.evidence,
+      annotation_source: analysis.annotation_source,
+      warnings: analysis.warnings,
+      score_kind: "model_score (uncalibrated ranking score, not a probability)",
+    },
+    null,
+    2,
+  );
+}

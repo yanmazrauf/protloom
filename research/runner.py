@@ -19,6 +19,7 @@ import subprocess
 import time
 import tomllib
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
@@ -39,6 +40,38 @@ from research.datasets.benchmark import load_benchmark
 POLICY_METHODS = {p.value: p for p in SelectionPolicy}
 BASELINES = {"frequency", "knn", "knn_candidates", "lightgbm"}
 REPO_ROOT = Path(__file__).resolve().parents[1]
+MODIFIERS = {"structure-fixed", "structure-adaptive", "generative"}
+
+
+@dataclass(frozen=True)
+class MethodSpec:
+    """``<policy>[+structure-fixed|+structure-adaptive][+generative]`` or a baseline name.
+
+    Modifiers add optional evidence to the *same* engine, candidate limits, feature schema
+    and context budget, so arms differ only in the evidence made available.
+    """
+
+    name: str
+    base: str
+    structure: str | None = None  # "fixed" | "adaptive"
+    generative: bool = False
+
+    @property
+    def is_policy(self) -> bool:
+        return self.base in POLICY_METHODS
+
+    @classmethod
+    def parse(cls, name: str) -> MethodSpec:
+        base, *mods = name.split("+")
+        unknown = set(mods) - MODIFIERS
+        if unknown:
+            raise ValueError(f"Unknown method modifiers in {name!r}: {sorted(unknown)}")
+        if mods and base not in POLICY_METHODS:
+            raise ValueError(f"Evidence modifiers apply to TabICL policies only: {name!r}")
+        structures = [m.split("-", 1)[1] for m in mods if m.startswith("structure-")]
+        if len(structures) > 1:
+            raise ValueError(f"At most one structure modifier: {name!r}")
+        return cls(name, base, structures[0] if structures else None, "generative" in mods)
 
 
 class EvaluationSettings(BaseModel):
@@ -66,7 +99,23 @@ class RunConfig(BaseModel):
     lightgbm_pseudo_queries: int = 100
     external: dict[str, Path] = Field(default_factory=dict)
     method: dict = Field(default_factory=dict, description="MethodConfig overrides")
+    structure: dict = Field(
+        default_factory=dict, description="StructureConfig overrides for +structure-* arms"
+    )
+    generative_artifact: str | None = None
     evaluation: EvaluationSettings = EvaluationSettings()
+
+    def specs(self) -> list[MethodSpec]:
+        return [MethodSpec.parse(m) for m in self.methods]
+
+    def method_config(self, spec: MethodSpec) -> MethodConfig:
+        """Base method config plus the optional evidence enabled by the arm."""
+        raw = json.loads(json.dumps(self.method))
+        if spec.structure:
+            raw["structure"] = {**self.structure, "enabled": True, "integration": spec.structure}
+        if spec.generative:
+            raw["generative"] = {**raw.get("generative", {}), "artifact": self.generative_artifact}
+        return MethodConfig.model_validate(raw)
 
     @classmethod
     def load(cls, path: Path, base: Path = REPO_ROOT) -> RunConfig:
@@ -88,7 +137,12 @@ class RunConfig(BaseModel):
         config.external = {
             k: v if v.is_absolute() else (base / v).resolve() for k, v in config.external.items()
         }
-        unknown = set(config.methods) - set(POLICY_METHODS) - BASELINES - set(config.external)
+        unknown = (
+            {s.base for s in config.specs()}
+            - set(POLICY_METHODS)
+            - BASELINES
+            - set(config.external)
+        )
         if unknown:
             raise ValueError(f"Unknown methods: {sorted(unknown)}")
         return config
@@ -143,6 +197,8 @@ def run(
     targets = benchmark.targets[: config.limit_proteins]
     out = config.output
     (out / "predictions").mkdir(parents=True, exist_ok=True)
+    (out / "candidates").mkdir(parents=True, exist_ok=True)
+    specs = {s.name: s for s in config.specs()}
     progress_path = out / "progress.jsonl"
     done = set()
     if progress_path.exists():
@@ -153,13 +209,23 @@ def run(
     scorer: Scorer | None = None
     model_identity = None
     model_error = None
-    if set(config.methods) & set(POLICY_METHODS):
+    if any(s.is_policy for s in specs.values()):
         try:
             scorer = (scorer_factory or _tabicl_factory(config, method_cfg))()
             model_identity = getattr(scorer, "identity", "injected-test-scorer")
         except ModelUnavailableError as exc:
             model_error = str(exc)
     engine = Engine(snapshot, method_cfg, scorer or _unavailable)
+    arm_engines = {
+        s.name: Engine(
+            snapshot,
+            config.method_config(s),
+            scorer or _unavailable,
+            generative_allowed=s.generative,
+        )
+        for s in specs.values()
+        if s.is_policy
+    }
 
     lightgbm = None
     training = {}
@@ -180,32 +246,40 @@ def run(
             for name in config.methods:
                 if (name, protein) in done:
                     continue
+                spec = specs[name]
                 start = time.perf_counter()
                 status, n = "ok", 0
+                channels: dict[str, str] = {}
                 if query is None:
                     status = reason
-                elif name in POLICY_METHODS and model_error:
+                elif spec.is_policy and model_error:
                     status = "model_unavailable"
                 else:
                     try:
-                        scores = _scores(name, engine, query, config.aspects, lightgbm, external)
+                        if spec.is_policy:
+                            scores, origins, channels = _policy_scores(
+                                spec, arm_engines[name], query
+                            )
+                            _append_candidates(out / "candidates" / f"{name}.tsv", protein, origins)
+                        else:
+                            scores = _scores(
+                                name, engine, query, config.aspects, lightgbm, external
+                            )
                     except ModelUnavailableError:
                         status = "model_unavailable"
                     else:
                         n = _append(out / "predictions" / f"{name}.tsv", protein, scores)
                         status = "ok" if n else "no_predictions"
-                progress.write(
-                    json.dumps(
-                        {
-                            "method": name,
-                            "protein": protein,
-                            "status": status,
-                            "n": n,
-                            "seconds": round(time.perf_counter() - start, 4),
-                        }
-                    )
-                    + "\n"
-                )
+                entry = {
+                    "method": name,
+                    "protein": protein,
+                    "status": status,
+                    "n": n,
+                    "seconds": round(time.perf_counter() - start, 4),
+                }
+                if channels:
+                    entry["channels"] = channels
+                progress.write(json.dumps(entry) + "\n")
                 progress.flush()
 
     _write_manifest(
@@ -258,6 +332,30 @@ def _query(
     ), "ok"
 
 
+def _policy_scores(
+    spec: MethodSpec, engine: Engine, query: EngineQuery
+) -> tuple[dict[str, float], dict[str, list[str]], dict[str, str]]:
+    """Scores, candidate origins per term and optional channel statuses for one arm."""
+    if spec.generative:
+        query = replace(query, generative_enrichment=True)
+    result = engine.predict(query, POLICY_METHODS[spec.base])
+    scores: dict[str, float] = {}
+    origins: dict[str, list[str]] = {}
+    for aspect in result.aspects:
+        if aspect.outcome == AspectOutcome.PREDICTED:
+            for p in aspect.predictions:
+                scores[p.go_id] = p.score
+                origins[p.go_id] = sorted(o.value for o in p.evidence.origins)
+    channels = {c.source.value: c.status.value for c in result.channels}
+    return scores, origins, channels
+
+
+def _append_candidates(path: Path, protein: str, origins: dict[str, list[str]]) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        for go_id in sorted(origins):
+            handle.write(f"{protein}\t{go_id}\t{','.join(origins[go_id])}\n")
+
+
 def _scores(
     name: str,
     engine: Engine,
@@ -267,11 +365,6 @@ def _scores(
     external: dict,
 ) -> dict[str, float]:
     scores: dict[str, float] = {}
-    if name in POLICY_METHODS:
-        for aspect in engine.predict(query, POLICY_METHODS[name]).aspects:
-            if aspect.outcome == AspectOutcome.PREDICTED:
-                scores.update({p.go_id: p.score for p in aspect.predictions})
-        return scores
     if name in external:
         return external[name].get(query.accession or "", {})
     for aspect in aspects:

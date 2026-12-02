@@ -1,0 +1,39 @@
+# Development-subset pilot for the v1.2 evidence arms (spec addendum §8). Same targets,
+# snapshot, candidate limits, feature schema and context budget as pilot-yeast-modal.toml;
+# arms differ only in the evidence made available. The structure weight is a provisional
+# starting value, NOT tuned: select it on development data only and freeze it before any
+# held-out evaluation. Structural evidence uses AlphaFold DB models (current release) and is
+# therefore a retrospective, not time-blind, experiment. The artifact is built from the
+# active product snapshot; research-snapshot proteins whose sequence differs are dropped
+# (sequence-hash check), and channel availability per target is reported by evaluation.
+name = "pilot1-yeast-evidence"
+snapshot = "/data/research/snapshots/research-yeast-2022"
+targets = "/data/benchmarks/yeast-2022/targets.tsv"
+known = "/data/benchmarks/yeast-2022/known.tsv"
+ground_truth = "/data/benchmarks/yeast-2022/ground_truth.tsv"
+output = "/data/results/pilot1-yeast-evidence"
+model_dir = "/data/models"
+limit_proteins = 200
+methods = [
+  "adaptive",
+  "fixed",
+  "adaptive+structure-fixed",
+  "adaptive+structure-adaptive",
+  "fixed+structure-fixed",
+  "knn",
+]
+
+[structure]
+artifact = "afdb-yeast-v1"
+weight = 0.3
+
+[evaluation]
+bootstrap = 100
+bootstrap_categories = ["PK"]
+contrasts = [
+  ["adaptive+structure-adaptive", "adaptive"],
+  ["adaptive+structure-adaptive", "adaptive+structure-fixed"],
+  ["adaptive+structure-fixed", "fixed+structure-fixed"],
+]
+seed = 0
+top_k = 10

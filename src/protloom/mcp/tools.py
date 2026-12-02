@@ -50,6 +50,14 @@ AssumptionsArg = Annotated[
 ]
 AspectsArg = Annotated[list[Aspect], Field(description="GO aspects: MF, BP, CC (default all)")]
 LimitArg = Annotated[int, Field(ge=1, le=50, description="Predictions per aspect")]
+EnrichmentArg = Annotated[
+    bool,
+    Field(
+        description="Optional: include available vetted experimental functional evidence. "
+        "May take longer; additional evidence is not guaranteed. Off by default; the "
+        "standard analysis is returned when it is unavailable or not enabled."
+    ),
+]
 
 
 def _query(**kwargs: object) -> ProteinQuery | ToolResult:
@@ -98,6 +106,17 @@ def summarize(result: AnalysisResult) -> str:
             continue
         top = "; ".join(f"{p.go_id} {p.name} ({p.score:.2f})" for p in aspect.predictions[:5])
         lines.append(f"{aspect.aspect.value} predicted (model scores, not probabilities): {top}")
+    if result.predictions or result.evidence.requested_mode != "standard":
+        ev = result.evidence
+        line = f"Mode: {ev.effective_mode}"
+        if ev.requested_mode != ev.effective_mode:
+            line += f" (requested {ev.requested_mode}; not applied)"
+        optional = [
+            f"{c.source.value} {c.status.value}"
+            for c in ev.channels
+            if c.status.value != "disabled"
+        ]
+        lines.append(line + (f"; optional evidence: {', '.join(optional)}" if optional else ""))
     if result.versions:
         v = result.versions
         lines.append(
@@ -193,6 +212,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
         assumptions: AssumptionsArg | None = None,
         aspects: AspectsArg | None = None,
         limit: LimitArg = 20,
+        generative_enrichment: EnrichmentArg = False,
     ) -> ToolResult:
         query = _query(
             accession=accession,
@@ -202,6 +222,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
             assumptions=assumptions,
             aspects=aspects,
             limit=limit,
+            generative_enrichment=generative_enrichment,
         )
         if isinstance(query, ToolResult):
             return query
@@ -224,6 +245,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
         assumptions: AssumptionsArg | None = None,
         aspects: AspectsArg | None = None,
         limit: LimitArg = 20,
+        generative_enrichment: EnrichmentArg = False,
     ) -> ToolResult:
         query = _query(
             accession=accession,
@@ -233,6 +255,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
             assumptions=assumptions,
             aspects=aspects,
             limit=limit,
+            generative_enrichment=generative_enrichment,
         )
         if isinstance(query, ToolResult):
             return query

@@ -10,7 +10,7 @@ export type ViewProps = {
   comparison: Comparison | null;
   comparing: boolean;
   compareError: string | null;
-  onCompare?: (terms: string[]) => void;
+  onCompare?: (terms: string[], generativeEnrichment: boolean) => void;
   onExport: () => void;
   exportNote: string | null;
 };
@@ -23,6 +23,7 @@ export function View(props: ViewProps) {
     <main className="app">
       {demo && <p className="banner" role="note">Demo data: synthetic fixture snapshot, not biological results.</p>}
       <Header analysis={analysis} />
+      <ModeNotice analysis={analysis} />
       {analysis.status !== "ok" && (
         <p className="notice" role="alert">
           {STATUS_TEXT[analysis.status]} {analysis.message}
@@ -38,9 +39,29 @@ export function View(props: ViewProps) {
       {analysis.protein && analysis.status !== "ambiguous_identity" && <KnownAnnotations analysis={analysis} />}
       <Predictions analysis={analysis} />
       {analysis.predictions.length > 0 && (
-        <Compare comparison={props.comparison} busy={props.comparing} error={props.compareError} onCompare={props.onCompare} />
+        <Compare
+          comparison={props.comparison}
+          busy={props.comparing}
+          error={props.compareError}
+          enrichmentAvailable={analysis.evidence.generative_capability}
+          onCompare={props.onCompare}
+        />
       )}
       <Footer analysis={analysis} onExport={props.onExport} exportNote={props.exportNote} />
     </main>
+  );
+}
+
+function ModeNotice({ analysis }: { analysis: Analysis }) {
+  const ev = analysis.evidence;
+  if (ev.requested_mode === "standard" && ev.effective_mode === "standard") return null;
+  if (ev.requested_mode === ev.effective_mode) {
+    return <p className="muted small" role="status">Generative enrichment applied (experimental evidence is labeled in term details).</p>;
+  }
+  const reason = ev.channels.find((c) => c.source === "generative")?.reason;
+  return (
+    <p className="small warn" role="status">
+      Generative enrichment was requested but not applied; standard analysis shown{reason ? ` (${reason})` : ""}.
+    </p>
   );
 }

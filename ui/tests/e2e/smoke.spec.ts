@@ -48,7 +48,7 @@ test("runs an explicit comparison through the host bridge", async ({ page }) => 
   const calls = await page.evaluate(() => window.__calls as { name: string; arguments: Record<string, unknown> }[]);
   expect(calls).toHaveLength(1);
   expect(calls[0].name).toBe("compare_predictions");
-  expect(calls[0].arguments).toMatchObject({ accession: "X0S030", additional_assumptions: ["GO:9910003"] });
+  expect(calls[0].arguments).toMatchObject({ accession: "X0S030", additional_assumptions: ["GO:9910003"], generative_enrichment: false });
 });
 
 test("exports TSV via the host download capability and is keyboard reachable", async ({ page }) => {
@@ -56,8 +56,11 @@ test("exports TSV via the host download capability and is keyboard reachable", a
   const exportButton = view.getByRole("button", { name: "Export TSV" });
   await exportButton.focus();
   await page.keyboard.press("Enter");
-  await expect(view.getByRole("status")).toContainText("Downloaded");
+  await expect(view.getByRole("status").filter({ hasText: "Downloaded" })).toBeVisible();
   const text = await page.evaluate(() =>
     (window.__downloads[0] as { contents: { resource: { text: string } }[] }).contents[0].resource.text);
+  const meta = await page.evaluate(() =>
+    (window.__downloads[0] as { contents: { resource: { text: string } }[] }).contents[1].resource.text);
+  expect(JSON.parse(meta).evidence.requested_mode).toBe("generative_enrichment");
   expect(text.startsWith("go_id\tname\taspect\tscore\tprovenance\tsnapshot_id")).toBe(true);
 });

@@ -60,6 +60,20 @@ result and commits the volume. It never publishes. Publishing moves `active_vers
 only, then commits the volume. Workers reload the volume when a request names a snapshot
 they have not seen yet.
 
+### Optional: evidence research (v1.2)
+
+```powershell
+uv run modal run deployment/modal_app.py --action build-structures --snapshot-id afdb-yeast-v1 --confirm-budget
+uv run modal run deployment/modal_app.py --action pilot --config pilot-yeast-evidence-modal.toml --confirm-budget
+uv run modal run deployment/modal_app.py --action evaluate --config pilot-yeast-evidence-modal.toml --confirm-budget
+```
+
+Or `deployment\cloud.ps1 -Only structures,evidence-pilot`. `build-structures` runs on CPU
+(8 vCPU, at most 4 h), fetches AlphaFold DB models for the active snapshot (cached on the
+volume) and writes an immutable artifact to `artifacts/structure/<version>` and
+`research/artifacts/structure/<version>`. The product does not use it until
+`[structure] enabled = true` and a weight are set in the method configuration.
+
 ## 3. Deploy the private endpoint
 
 ```powershell

@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from protloom.ontology import GO_ID, Aspect, EvidenceGroup
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 ACCESSION = re.compile(
     r"^(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})(?:-\d+)?$"
@@ -84,6 +84,11 @@ class ProteinQuery(_Contract):
     )
     aspects: list[Aspect] = Field(default_factory=lambda: list(Aspect))
     limit: int = Field(20, ge=1, le=50)
+    generative_enrichment: bool = Field(
+        False,
+        description="Include available vetted experimental functional evidence (optional; "
+        "standard analysis is returned if unavailable)",
+    )
 
     @field_validator("accession")
     @classmethod
@@ -187,9 +192,54 @@ class Annotation(_Contract):
 
 
 class CandidateOrigin(StrEnum):
+    """Evidence source kinds at the candidate boundary."""
+
     NEIGHBOR = "neighbor"
     PROTOTYPE = "prototype"
     RELATIONSHIP = "relationship"
+    STRUCTURE = "structure"  # optional, research-first
+    GENERATIVE = "generative"  # optional, vetted artifacts only
+
+
+OPTIONAL_SOURCES = frozenset({CandidateOrigin.STRUCTURE, CandidateOrigin.GENERATIVE})
+
+
+class ChannelStatus(StrEnum):
+    DISABLED = "disabled"
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    INELIGIBLE = "ineligible"
+    BUDGET_BLOCKED = "budget_blocked"
+    FAILED = "failed"
+
+
+class ChannelReport(_Contract):
+    source: CandidateOrigin
+    status: ChannelStatus
+    version: str | None = None
+    candidates: int = 0
+    reason: str | None = None
+
+
+class EvidenceStatus(_Contract):
+    """Requested vs effective analysis mode and optional evidence channel states."""
+
+    requested_mode: Literal["standard", "generative_enrichment"] = "standard"
+    effective_mode: Literal["standard", "generative_enrichment"] = "standard"
+    generative_capability: bool = False
+    channels: list[ChannelReport] = Field(default_factory=list)
+
+
+class EvidenceSummary(_Contract):
+    """Support from an optional evidence source for one predicted term."""
+
+    source: CandidateOrigin
+    score: float
+    score_kind: str
+    version: str | None = None
+    support: list[str] = Field(default_factory=list)
+    experimental: bool = False
+    limitations: list[str] = Field(default_factory=list)
 
 
 class SupportingNeighbor(_Contract):
@@ -206,6 +256,7 @@ class PredictionEvidence(_Contract):
     prototype_support: int | None = None
     prototype_similarity: float | None = None
     related_known_term: str | None = None
+    additional: list[EvidenceSummary] = Field(default_factory=list)
 
 
 class Prediction(_Contract):
@@ -240,6 +291,9 @@ class ContextSummary(_Contract):
     candidates: int
     unsupported_candidates: int
     shortages: list[str] = Field(default_factory=list)
+    candidate_sources: dict[str, int] = Field(
+        default_factory=dict, description="Final candidates contributed by each source"
+    )
 
 
 class AspectPredictions(_Contract):
@@ -270,6 +324,7 @@ class AnalysisResult(_Contract):
     rejected_assumptions: list[str] = Field(default_factory=list)
     predictions: list[AspectPredictions] = Field(default_factory=list)
     versions: Versions | None = None
+    evidence: EvidenceStatus = Field(default_factory=EvidenceStatus)
     annotation_source: Literal["live", "snapshot", "unavailable", "none"] = "none"
     lookup_time: datetime | None = None
     warnings: list[str] = Field(default_factory=list)

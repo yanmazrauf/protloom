@@ -1,5 +1,5 @@
 {
- "schema_version": "1.0",
+ "schema_version": "1.1",
  "kind": "ComparisonResult",
  "status": "ok",
  "message": null,
@@ -140,7 +140,8 @@
        ],
        "prototype_support": 55,
        "prototype_similarity": 0.3725,
-       "related_known_term": "GO:9910038"
+       "related_known_term": "GO:9910038",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -186,7 +187,8 @@
        ],
        "prototype_support": 38,
        "prototype_similarity": 0.4208,
-       "related_known_term": "GO:9910038"
+       "related_known_term": "GO:9910038",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -232,7 +234,8 @@
        ],
        "prototype_support": 108,
        "prototype_similarity": 0.075,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -278,7 +281,8 @@
        ],
        "prototype_support": 52,
        "prototype_similarity": 0.0721,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -309,7 +313,8 @@
        ],
        "prototype_support": 5,
        "prototype_similarity": 0.2856,
-       "related_known_term": null
+       "related_known_term": null,
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -355,7 +360,8 @@
        ],
        "prototype_support": 18,
        "prototype_similarity": 0.0595,
-       "related_known_term": "GO:9920031"
+       "related_known_term": "GO:9920031",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -401,7 +407,8 @@
        ],
        "prototype_support": 16,
        "prototype_similarity": 0.1005,
-       "related_known_term": "GO:9920015"
+       "related_known_term": "GO:9920015",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -447,7 +454,8 @@
        ],
        "prototype_support": 129,
        "prototype_similarity": 0.0401,
-       "related_known_term": "GO:9910034"
+       "related_known_term": "GO:9910034",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -470,7 +478,12 @@
      "knowledge_category": "PK",
      "candidates": 35,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 34,
+      "prototype": 33,
+      "relationship": 32
+     }
     },
     "message": null
    },
@@ -518,7 +531,8 @@
        ],
        "prototype_support": 208,
        "prototype_similarity": -0.0162,
-       "related_known_term": "GO:9900004"
+       "related_known_term": "GO:9900004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -564,7 +578,8 @@
        ],
        "prototype_support": 56,
        "prototype_similarity": -0.0207,
-       "related_known_term": "GO:9920031"
+       "related_known_term": "GO:9920031",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -610,7 +625,8 @@
        ],
        "prototype_support": 141,
        "prototype_similarity": -0.0239,
-       "related_known_term": "GO:9900040"
+       "related_known_term": "GO:9900040",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -656,7 +672,8 @@
        ],
        "prototype_support": 47,
        "prototype_similarity": -0.0156,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -702,7 +719,8 @@
        ],
        "prototype_support": 92,
        "prototype_similarity": -0.0034,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -748,7 +766,8 @@
        ],
        "prototype_support": 55,
        "prototype_similarity": 0.032,
-       "related_known_term": "GO:9910004"
+       "related_known_term": "GO:9910004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -794,7 +813,8 @@
        ],
        "prototype_support": 37,
        "prototype_similarity": 0.0222,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -840,7 +860,8 @@
        ],
        "prototype_support": 43,
        "prototype_similarity": -0.0122,
-       "related_known_term": "GO:9920031"
+       "related_known_term": "GO:9920031",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -863,7 +884,12 @@
      "knowledge_category": "PK",
      "candidates": 32,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 31,
+      "prototype": 31,
+      "relationship": 30
+     }
     },
     "message": null
    },
@@ -911,7 +937,8 @@
        ],
        "prototype_support": 48,
        "prototype_similarity": 0.0493,
-       "related_known_term": "GO:9920003"
+       "related_known_term": "GO:9920003",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -957,7 +984,8 @@
        ],
        "prototype_support": 31,
        "prototype_similarity": 0.0732,
-       "related_known_term": "GO:9920003"
+       "related_known_term": "GO:9920003",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1003,7 +1031,8 @@
        ],
        "prototype_support": 28,
        "prototype_similarity": 0.013,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1049,7 +1078,8 @@
        ],
        "prototype_support": 41,
        "prototype_similarity": 0.0482,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1095,7 +1125,8 @@
        ],
        "prototype_support": 16,
        "prototype_similarity": 0.0366,
-       "related_known_term": "GO:9920012"
+       "related_known_term": "GO:9920012",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1141,7 +1172,8 @@
        ],
        "prototype_support": 147,
        "prototype_similarity": 0.0283,
-       "related_known_term": "GO:9900004"
+       "related_known_term": "GO:9900004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1187,7 +1219,8 @@
        ],
        "prototype_support": 12,
        "prototype_similarity": 0.0286,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1233,7 +1266,8 @@
        ],
        "prototype_support": 25,
        "prototype_similarity": 0.0374,
-       "related_known_term": "GO:9920015"
+       "related_known_term": "GO:9920015",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1256,33 +1290,59 @@
      "knowledge_category": "PK",
      "candidates": 34,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 34,
+      "prototype": 33,
+      "relationship": 33
+     }
     },
     "message": null
    }
   ],
   "versions": {
-   "schema_version": "1.0",
+   "schema_version": "1.1",
    "snapshot_id": "synthetic-fixture",
-   "snapshot_cutoff": "2026-11-30",
+   "snapshot_cutoff": "2026-12-02",
    "snapshot_kind": "synthetic_fixture",
-   "method_fingerprint": "37bcdc8b2cc876ec",
+   "method_fingerprint": "a59ead74b3c31d3d",
    "selection_policy": "adaptive",
    "model": "function",
    "encoder": "synthetic-fixture-v1"
   },
+  "evidence": {
+   "requested_mode": "standard",
+   "effective_mode": "standard",
+   "generative_capability": false,
+   "channels": [
+    {
+     "source": "structure",
+     "status": "disabled",
+     "version": null,
+     "candidates": 0,
+     "reason": null
+    },
+    {
+     "source": "generative",
+     "status": "disabled",
+     "version": null,
+     "candidates": 0,
+     "reason": null
+    }
+   ]
+  },
   "annotation_source": "snapshot",
-  "lookup_time": "2026-11-30T20:26:51.453975Z",
+  "lookup_time": "2026-12-02T16:25:41.525028Z",
   "warnings": [
-   "Annotations from snapshot synthetic-fixture (cutoff 2026-11-30)."
+   "Annotations from snapshot synthetic-fixture (cutoff 2026-12-02)."
   ],
   "timing_ms": {
-   "embedding": 0.06363800002873177,
-   "retrieval": 1.3776340001641074,
-   "aspect_MF": 245.4376399996363,
-   "aspect_BP": 199.44231199997375,
-   "aspect_CC": 198.23042799998802,
-   "total": 644.5092300000397
+   "embedding": 0.05740200003856444,
+   "retrieval": 1.8001490000187914,
+   "aspect_MF": 160.94724099991708,
+   "aspect_BP": 152.42806600008407,
+   "aspect_CC": 151.57712400002765,
+   "total": 466.7718260000129
   }
  },
  "after": {
@@ -1438,7 +1498,8 @@
        ],
        "prototype_support": 55,
        "prototype_similarity": 0.3725,
-       "related_known_term": "GO:9910038"
+       "related_known_term": "GO:9910038",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1484,7 +1545,8 @@
        ],
        "prototype_support": 38,
        "prototype_similarity": 0.4208,
-       "related_known_term": "GO:9910038"
+       "related_known_term": "GO:9910038",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1530,7 +1592,8 @@
        ],
        "prototype_support": 108,
        "prototype_similarity": 0.075,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1576,7 +1639,8 @@
        ],
        "prototype_support": 52,
        "prototype_similarity": 0.0721,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1607,7 +1671,8 @@
        ],
        "prototype_support": 5,
        "prototype_similarity": 0.2856,
-       "related_known_term": null
+       "related_known_term": null,
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1653,7 +1718,8 @@
        ],
        "prototype_support": 18,
        "prototype_similarity": 0.0595,
-       "related_known_term": "GO:9920031"
+       "related_known_term": "GO:9920031",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1699,7 +1765,8 @@
        ],
        "prototype_support": 16,
        "prototype_similarity": 0.1005,
-       "related_known_term": "GO:9920015"
+       "related_known_term": "GO:9920015",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1745,7 +1812,8 @@
        ],
        "prototype_support": 16,
        "prototype_similarity": 0.1005,
-       "related_known_term": "GO:9920015"
+       "related_known_term": "GO:9920015",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1768,7 +1836,12 @@
      "knowledge_category": "PK",
      "candidates": 35,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 34,
+      "prototype": 33,
+      "relationship": 32
+     }
     },
     "message": null
    },
@@ -1816,7 +1889,8 @@
        ],
        "prototype_support": 55,
        "prototype_similarity": 0.032,
-       "related_known_term": "GO:9910004"
+       "related_known_term": "GO:9910004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1862,7 +1936,8 @@
        ],
        "prototype_support": 60,
        "prototype_similarity": -0.0084,
-       "related_known_term": "GO:9910001"
+       "related_known_term": "GO:9910001",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1908,7 +1983,8 @@
        ],
        "prototype_support": 141,
        "prototype_similarity": -0.0239,
-       "related_known_term": "GO:9900040"
+       "related_known_term": "GO:9900040",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -1954,7 +2030,8 @@
        ],
        "prototype_support": 37,
        "prototype_similarity": 0.0222,
-       "related_known_term": "GO:9920037"
+       "related_known_term": "GO:9920037",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2000,7 +2077,8 @@
        ],
        "prototype_support": 34,
        "prototype_similarity": 0.0117,
-       "related_known_term": "GO:9910003"
+       "related_known_term": "GO:9910003",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2046,7 +2124,8 @@
        ],
        "prototype_support": 92,
        "prototype_similarity": -0.0034,
-       "related_known_term": "GO:9910001"
+       "related_known_term": "GO:9910001",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2092,7 +2171,8 @@
        ],
        "prototype_support": 30,
        "prototype_similarity": -0.017,
-       "related_known_term": "GO:9910004"
+       "related_known_term": "GO:9910004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2138,7 +2218,8 @@
        ],
        "prototype_support": 62,
        "prototype_similarity": -0.0102,
-       "related_known_term": "GO:9910015"
+       "related_known_term": "GO:9910015",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2161,7 +2242,12 @@
      "knowledge_category": "PK",
      "candidates": 31,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 30,
+      "prototype": 30,
+      "relationship": 30
+     }
     },
     "message": null
    },
@@ -2209,7 +2295,8 @@
        ],
        "prototype_support": 48,
        "prototype_similarity": 0.0493,
-       "related_known_term": "GO:9920003"
+       "related_known_term": "GO:9920003",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2255,7 +2342,8 @@
        ],
        "prototype_support": 31,
        "prototype_similarity": 0.0732,
-       "related_known_term": "GO:9920003"
+       "related_known_term": "GO:9920003",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2301,7 +2389,8 @@
        ],
        "prototype_support": 41,
        "prototype_similarity": 0.0482,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2347,7 +2436,8 @@
        ],
        "prototype_support": 28,
        "prototype_similarity": 0.013,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2393,7 +2483,8 @@
        ],
        "prototype_support": 147,
        "prototype_similarity": 0.0283,
-       "related_known_term": "GO:9900004"
+       "related_known_term": "GO:9900004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2439,7 +2530,8 @@
        ],
        "prototype_support": 12,
        "prototype_similarity": 0.0286,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2485,7 +2577,8 @@
        ],
        "prototype_support": 30,
        "prototype_similarity": 0.0602,
-       "related_known_term": "GO:9920004"
+       "related_known_term": "GO:9920004",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2531,7 +2624,8 @@
        ],
        "prototype_support": 16,
        "prototype_similarity": 0.0366,
-       "related_known_term": "GO:9920012"
+       "related_known_term": "GO:9920012",
+       "additional": []
       },
       "limitations": [
        "Model score from a frozen tabular foundation model conditioned on reference examples; not a calibrated probability or experimental evidence."
@@ -2554,33 +2648,59 @@
      "knowledge_category": "PK",
      "candidates": 34,
      "unsupported_candidates": 0,
-     "shortages": []
+     "shortages": [],
+     "candidate_sources": {
+      "neighbor": 34,
+      "prototype": 33,
+      "relationship": 33
+     }
     },
     "message": null
    }
   ],
   "versions": {
-   "schema_version": "1.0",
+   "schema_version": "1.1",
    "snapshot_id": "synthetic-fixture",
-   "snapshot_cutoff": "2026-11-30",
+   "snapshot_cutoff": "2026-12-02",
    "snapshot_kind": "synthetic_fixture",
-   "method_fingerprint": "37bcdc8b2cc876ec",
+   "method_fingerprint": "a59ead74b3c31d3d",
    "selection_policy": "adaptive",
    "model": "function",
    "encoder": "synthetic-fixture-v1"
   },
+  "evidence": {
+   "requested_mode": "standard",
+   "effective_mode": "standard",
+   "generative_capability": false,
+   "channels": [
+    {
+     "source": "structure",
+     "status": "disabled",
+     "version": null,
+     "candidates": 0,
+     "reason": null
+    },
+    {
+     "source": "generative",
+     "status": "disabled",
+     "version": null,
+     "candidates": 0,
+     "reason": null
+    }
+   ]
+  },
   "annotation_source": "snapshot",
-  "lookup_time": "2026-11-30T20:26:52.107651Z",
+  "lookup_time": "2026-12-02T16:25:41.999222Z",
   "warnings": [
-   "Annotations from snapshot synthetic-fixture (cutoff 2026-11-30)."
+   "Annotations from snapshot synthetic-fixture (cutoff 2026-12-02)."
   ],
   "timing_ms": {
-   "embedding": 0.06411399999706191,
-   "retrieval": 1.393603999986226,
-   "aspect_MF": 237.6167020001958,
-   "aspect_BP": 203.61542399996324,
-   "aspect_CC": 211.4109159997497,
-   "total": 654.0545060001932
+   "embedding": 0.04991299999801413,
+   "retrieval": 1.7029919999913545,
+   "aspect_MF": 161.81932599999982,
+   "aspect_BP": 157.96151699998973,
+   "aspect_CC": 156.25149599998167,
+   "total": 477.78670600007445
   }
  },
  "added_assumptions": [

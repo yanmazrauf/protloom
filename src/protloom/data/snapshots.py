@@ -258,6 +258,8 @@ class Snapshot:
         self.id = self.manifest.snapshot_id
         self.ontology = Ontology.from_obo(path / "go-basic.obo")
         self.store = ReferenceStore(path / "biology.duckdb")
+        #: Validated optional artifacts mapped onto this snapshot (read-only once loaded).
+        self.artifact_cache: dict[tuple, object] = {}
 
     @cached_property
     def vectors(self) -> VectorIndex:

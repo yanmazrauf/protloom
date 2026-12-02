@@ -53,3 +53,4 @@ button.th[aria-pressed="true"] { text-decoration: underline; }
   .app { padding: 8px; }
   .table th:nth-child(2), .table td:nth-child(2) { display: none; }
 }
+.toggle { display: flex; align-items: center; gap: 4px; }

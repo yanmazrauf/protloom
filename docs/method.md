@@ -70,6 +70,52 @@ held-out evaluation.
 - Neither the knowledge scalar k nor any calibration constant is a feature; they affect
   allocation only.
 
+## Multi-evidence boundary (addendum v1.2)
+
+Every candidate source now emits typed `EvidenceRecord`s (`engine/evidence.py`): source,
+GO term, score, score kind, rank, source version, supporting accessions and limitations.
+Reciprocal rank fusion and the per-source quota are unchanged; they consume the ranked
+column lists of each source, so fusion cannot see raw scores of different kinds.
+
+- **Optional channels** (`structure`, `generative`) are resolved once per snapshot and
+  artifact version (`resolve_optional_evidence`, cached on the snapshot). Resolution never
+  raises; each request reports one `ChannelReport` per channel with status `disabled`,
+  `available`, `unavailable` (no data for this query), `ineligible` (nothing passed the
+  filters), `budget_blocked` or `failed`. A missing optional channel never blocks a
+  prediction.
+- **Artifacts** live at `<root>/artifacts/<kind>/<version>/` outside snapshots, keyed by
+  accession and sequence hash, with a checksummed manifest. They are immutable once
+  written (staging directory, then rename).
+- **Structural evidence.** AlphaFold DB models are kept only when their full-length
+  sequence exactly matches the snapshot sequence. Foldseek all-vs-all hits pass
+  `prob >= 0.5`, `alntmscore >= 0.5` and `min(qcov, tcov) >= 0.5`; the evidence score is
+  `prob * alntmscore`, at most 32 neighbors per protein. A query gets structure evidence
+  only when its sequence is identical to a snapshot protein that has a model; arbitrary
+  user sequences are never folded or sent anywhere.
+  - As a candidate source, structural neighbors' labels are ranked by summed scores.
+  - In context selection the relevance of rows with a structural neighbor score `T` is
+    blended as `R' = (1 - λ) R + λ T`; rows without structure keep `R`. In `fixed`
+    integration `λ = weight`; in `adaptive` integration `λ = weight × q`, where `q` is the
+    mean of the query's top-5 structure scores. The weight defaults to 0 (disabled) and
+    the pilot value 0.3 is provisional, not tuned.
+- **Generative enrichment** is experimental and off by default at two levels: the server
+  flag `PROTLOOM_GENERATIVE_ENRICHMENT` (capability) and the per-request
+  `generative_enrichment` toggle. It reads a vetted catalog of per-GO vectors in the
+  encoder's space and proposes at most `min(max_terms, per_source)` candidate terms by
+  cosine. The eligibility policy (`generative-eligibility-v1`) fails closed and excludes
+  toxin activity (GO:0090729), interspecies interaction (GO:0044419) and their
+  descendants. No generator runs in the product: there is no endpoint, and nothing is
+  sent to an external model. Results always carry `requested_mode` and `effective_mode`;
+  comparisons require the same effective mode.
+- **Default path unchanged.** `tests/fixtures/golden_default_path.json` stores outputs from
+  before v1.2 for 12 cases; `tests/test_evidence.py` asserts they are reproduced exactly
+  with the optional channels disabled.
+
+Research arms are named `<policy>[+structure-fixed|+structure-adaptive][+generative]`
+(`research/runner.py`). Each run writes `candidates/<method>.tsv`, records channel status
+per target, and the evaluation reports channel availability and per-source candidate
+recall over all targets and over the eligible subset.
+
 ## Deviations and open points
 
 - **Cross-fitting.** Exact leave-one-out (spec-permitted) replaces group cross-fitting.
@@ -88,3 +134,14 @@ held-out evaluation.
   Precomputed reference neighbor lists are a candidate optimization once profiled.
 - **TypeScript 5.9** is used for the UI. TypeScript 7.0 (the native compiler) was
   available but not needed.
+- **Method update v1.1 not available.** The v1.2 addendum refers to
+  `PROTLOOM_METHOD_UPDATE.md` (v1.1). That document was not provided, so its features
+  (diversity/coverage context selection, taxonomy checks, selective prediction) have not
+  been implemented. They have not been approximated either.
+- **Structure experiments are retrospective.** AlphaFold DB is a current release, so
+  structural evidence is not time-blind in temporal benchmarks. Results must be reported
+  as such.
+- **ESM-C** embedding evidence is deferred, following the addendum's pilot order.
+- **ProDiT** (generative source) artifacts, license and contents have not been verified.
+  The generative channel therefore has no production catalog and stays fail-closed. Only
+  synthetic catalogs are used, and only in tests.

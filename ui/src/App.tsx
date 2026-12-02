@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import type { App as McpApp } from "@modelcontextprotocol/ext-apps";
 import { parsePayload, type Analysis, type Comparison } from "./schema";
-import { analysisToTsv, exportFilename } from "./exportTable";
+import { analysisMetadata, analysisToTsv, exportFilename } from "./exportTable";
 import { View } from "./View";
 
 type State =
@@ -42,7 +42,7 @@ export function App() {
   useHostStyles(app, app?.getHostContext());
 
   const onCompare = useCallback(
-    async (terms: string[]) => {
+    async (terms: string[], generativeEnrichment: boolean) => {
       if (!app) return;
       setComparing(true);
       setCompareError(null);
@@ -50,7 +50,7 @@ export function App() {
         const { additional_assumptions: _drop, ...base } = args;
         const result = await app.callServerTool({
           name: "compare_predictions",
-          arguments: { ...base, additional_assumptions: terms },
+          arguments: { ...base, additional_assumptions: terms, generative_enrichment: generativeEnrichment },
         });
         const payload = parsePayload(result.structuredContent);
         if (payload.kind === "comparison" && payload.data.status === "ok") {
@@ -74,7 +74,13 @@ export function App() {
     try {
       const result = app
         ? await app.downloadFile({
-            contents: [{ type: "resource", resource: { uri: `file:///${name}`, mimeType: "text/tab-separated-values", text } }],
+            contents: [
+              { type: "resource", resource: { uri: `file:///${name}`, mimeType: "text/tab-separated-values", text } },
+              {
+                type: "resource",
+                resource: { uri: `file:///${name.replace(/\.tsv$/, ".json")}`, mimeType: "application/json", text: analysisMetadata(state.analysis) },
+              },
+            ],
           })
         : { isError: true };
       if (!result.isError) {

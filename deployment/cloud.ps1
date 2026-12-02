@@ -4,6 +4,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget -Only deploy
 #
+# The optional evidence stages (structures, evidence-pilot) run only when named in -Only.
 # Steps are idempotent and stop at the first failure. Output goes to data\cloud\
 # (git-ignored): run-<time>.log plus one JSON file per Modal step. Secrets are never
 # written to the log; the endpoint access token is stored in data\cloud\access-token.txt.
@@ -47,6 +48,8 @@ function Invoke-Logged([string]$Name, [string]$Command, [switch]$AllowFailure) {
 }
 
 function Should-Run([string]$Stage) {
+    $optional = @("structures", "evidence-pilot")
+    if ($optional -contains $Stage) { return $Only -contains $Stage }
     return ($Only.Count -eq 0) -or ($Only -contains $Stage)
 }
 
@@ -124,6 +127,14 @@ if (Should-Run "pilot")    {
     Invoke-Modal "pilot" "--action pilot"
     Invoke-Modal "evaluate" "--action evaluate"
     Invoke-Logged "pilot-results" "uv run modal volume get --force protloom-data results/pilot1-yeast data/cloud/" -AllowFailure | Out-Null
+}
+
+# 5b. Optional v1.2 evidence research (structure artifact + evidence pilot; metered)
+if (Should-Run "structures") { Invoke-Modal "build-structures" "--action build-structures --snapshot-id afdb-yeast-v1" }
+if (Should-Run "evidence-pilot") {
+    Invoke-Modal "evidence-pilot" "--action pilot --config pilot-yeast-evidence-modal.toml"
+    Invoke-Modal "evidence-evaluate" "--action evaluate --config pilot-yeast-evidence-modal.toml"
+    Invoke-Logged "evidence-results" "uv run modal volume get --force protloom-data results/pilot1-yeast-evidence data/cloud/" -AllowFailure | Out-Null
 }
 
 # 6. Private endpoint with prediction enabled (token required, 1 GPU container max)

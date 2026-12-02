@@ -152,6 +152,74 @@ def diagnostics(
     }
 
 
+def read_candidates(path: Path) -> dict[str, dict[str, set[str]]]:
+    """``protein -> GO -> candidate sources`` written by the runner for TabICL arms."""
+    out: dict[str, dict[str, set[str]]] = defaultdict(dict)
+    if not path.exists():
+        return {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        protein, go_id, origins = line.split("\t")
+        out[protein][go_id] = set(filter(None, origins.split(",")))
+    return dict(out)
+
+
+def channel_availability(progress: Path) -> dict[str, dict[str, dict[str, int]]]:
+    """``method -> source -> status -> count`` from the runner's progress log."""
+    counts: dict[str, dict[str, dict[str, int]]] = {}
+    for line in progress.read_text(encoding="utf-8").splitlines():
+        entry = json.loads(line)
+        for source, status in entry.get("channels", {}).items():
+            per = counts.setdefault(entry["method"], {}).setdefault(source, {})
+            per[status] = per.get(status, 0) + 1
+    return counts
+
+
+def source_recall(
+    candidates: dict[str, dict[str, set[str]]],
+    ground_truth: dict[str, set[str]],
+    known: dict[str, set[str]],
+    ontology: Ontology,
+    aspect: Aspect,
+    eligible: dict[str, set[str]] | None = None,
+) -> dict[str, dict[str, float]]:
+    """Micro candidate recall of truth terms by source (before scoring/propagation).
+
+    ``all``: over every target with truth in the aspect; ``eligible``: only over targets
+    whose optional channel for that source was available (when ``eligible`` is given).
+    """
+    hits: dict[str, dict[str, int]] = defaultdict(lambda: {"all": 0, "eligible": 0})
+    totals = {"all": 0}
+    eligible_totals: dict[str, int] = defaultdict(int)
+    for protein, terms in ground_truth.items():
+        known_closure = ontology.closure(known.get(protein, set()))
+        truth = {t for t in ontology.closure(terms) if ontology.aspect(t) == aspect} - ROOTS
+        truth -= known_closure
+        if not truth:
+            continue
+        totals["all"] += len(truth)
+        proposed = candidates.get(protein, {})
+        sources = {"any"} | {s for origins in proposed.values() for s in origins}
+        for source in sources:
+            found = sum(
+                1 for g in truth if g in proposed and (source == "any" or source in proposed[g])
+            )
+            hits[source]["all"] += found
+            if eligible is not None and protein in eligible.get(source, set()):
+                hits[source]["eligible"] += found
+        if eligible is not None:
+            for source, proteins in eligible.items():
+                if protein in proteins:
+                    eligible_totals[source] += len(truth)
+    out: dict[str, dict[str, float]] = {}
+    for source, h in sorted(hits.items()):
+        out[source] = {"recall_all": h["all"] / totals["all"] if totals["all"] else 0.0}
+        if eligible is not None and eligible_totals.get(source):
+            out[source]["recall_eligible"] = h["eligible"] / eligible_totals[source]
+            out[source]["eligible_truth_terms"] = eligible_totals[source]
+    out["_denominator"] = {"truth_terms": float(totals["all"])}
+    return out
+
+
 def paired_bootstrap(
     obo: Path,
     pred_a: Path,
@@ -262,6 +330,29 @@ def evaluate_run(run_dir: Path, config) -> dict:
                 )
                 for a, b in config.evaluation.contrasts
                 if (pred_dir / f"{a}.tsv").exists() and (pred_dir / f"{b}.tsv").exists()
+            }
+    availability = channel_availability(run_dir / "progress.jsonl")
+    report["channels"] = availability
+    report["source_recall"] = {}
+    eligible_by_method: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for line in (run_dir / "progress.jsonl").read_text(encoding="utf-8").splitlines():
+        entry = json.loads(line)
+        for source, status in entry.get("channels", {}).items():
+            if status == "available":
+                eligible_by_method[entry["method"]][source].add(entry["protein"])
+    for name in config.methods:
+        cands = read_candidates(run_dir / "candidates" / f"{name}.tsv")
+        if cands:
+            report["source_recall"][name] = {
+                a.value: source_recall(
+                    cands,
+                    benchmark.ground_truth,
+                    benchmark.known,
+                    ontology,
+                    a,
+                    dict(eligible_by_method.get(name, {})),
+                )
+                for a in config.aspects
             }
     for name in config.methods:
         preds = read_predictions(pred_dir / f"{name}.tsv")

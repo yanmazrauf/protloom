@@ -25,6 +25,7 @@ def test_costly_actions_require_explicit_budget_confirmation(modal_app):
         "download-models",
         "build-snapshot",
         "build-research",
+        "build-structures",
         "smoke",
         "pilot",
         "evaluate",

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import analysisFixture from "./fixtures/analysis.demo.json";
 import comparisonFixture from "./fixtures/comparison.demo.json";
 import { parsePayload, type Analysis, type Comparison } from "../src/schema";
-import { analysisToTsv, exportFilename } from "../src/exportTable";
+import { analysisMetadata, analysisToTsv, exportFilename } from "../src/exportTable";
 import { View } from "../src/View";
 
 afterEach(cleanup);
@@ -82,7 +82,7 @@ describe("analysis view", () => {
     expect((screen.getByRole("button", { name: "Recompute" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "go:9910003, GO:9910013" } });
     fireEvent.click(screen.getByRole("button", { name: "Recompute" }));
-    expect(props.onCompare).toHaveBeenCalledWith(["GO:9910003", "GO:9910013"]);
+    expect(props.onCompare).toHaveBeenCalledWith(["GO:9910003", "GO:9910013"], false);
   });
 
   it("renders aligned comparison changes", () => {
@@ -114,5 +114,50 @@ describe("analysis view", () => {
     expect(tsv.some((l) => l.includes("known_experimental"))).toBe(true);
     expect(tsv.every((l) => l.split("\t").length === 6)).toBe(true);
     expect(exportFilename(analysis())).toBe("protloom-X0S030-synthetic-fixture.tsv");
+  });
+});
+
+describe("optional generative enrichment", () => {
+  it("shows the toggle only when the deployment enables it and never runs on toggle alone", () => {
+    const props = renderView();
+    const toggle = screen.getByRole("checkbox", { name: /generative enrichment/i });
+    fireEvent.click(toggle);
+    expect(props.onCompare).not.toHaveBeenCalled();
+    expect(screen.getByText(/Applies to the next recompute/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/assume additional go terms/i), { target: { value: "GO:9910003" } });
+    fireEvent.click(screen.getByRole("button", { name: "Recompute" }));
+    expect(props.onCompare).toHaveBeenCalledWith(["GO:9910003"], true);
+    cleanup();
+    const noCapability = analysis();
+    noCapability.evidence = { ...noCapability.evidence, generative_capability: false };
+    renderView({ analysis: noCapability });
+    expect(screen.queryByRole("checkbox", { name: /generative enrichment/i })).toBeNull();
+  });
+
+  it("reports requested vs effective mode honestly", () => {
+    renderView();
+    expect(screen.getByText(/Generative enrichment applied/)).toBeTruthy();
+    cleanup();
+    const degraded = analysis();
+    degraded.evidence = {
+      ...degraded.evidence,
+      effective_mode: "standard",
+      channels: [{ source: "generative", status: "unavailable", candidates: 0, reason: "No validated generative evidence artifact" }],
+    };
+    renderView({ analysis: degraded });
+    expect(screen.getByText(/requested but not applied; standard analysis shown \(No validated/)).toBeTruthy();
+  });
+
+  it("labels experimental evidence inside term details and exports mode metadata", () => {
+    const data = analysis();
+    const group = data.predictions.find((g) => g.predictions.some((p) => p.evidence.additional.length))!;
+    renderView({ analysis: data });
+    fireEvent.click(screen.getByRole("tab", { name: group.aspect }));
+    const target = group.predictions.find((p) => p.evidence.additional.length)!;
+    fireEvent.click(screen.getByRole("button", { name: target.name }));
+    expect(screen.getByText("Experimental evidence")).toBeTruthy();
+    const meta = JSON.parse(analysisMetadata(data));
+    expect(meta.evidence.effective_mode).toBe("generative_enrichment");
+    expect(meta.versions.snapshot_id).toBe("synthetic-fixture");
   });
 });

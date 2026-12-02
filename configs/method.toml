@@ -46,3 +46,18 @@ max_sequence_length = 4000
 min_sequence_length = 16
 max_results = 50
 max_assumptions = 25
+
+[structure]
+# Research-first structural evidence; disabled until validated on development data.
+enabled = false
+integration = "fixed"          # fixed | adaptive
+weight = 0.0                   # 0 reproduces the standard path
+min_probability = 0.5
+min_alignment_tm = 0.5
+min_coverage = 0.5
+max_neighbors = 32
+
+[generative]
+# Vetted published artifacts only; contributes candidates inside existing limits.
+max_terms = 16
+min_cosine = 0.0

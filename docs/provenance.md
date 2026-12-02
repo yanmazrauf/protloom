@@ -21,6 +21,7 @@ validation results.
 | UniProtKB/Swiss-Prot FASTA, REST, per-protein ProtT5 embeddings | Reference proteins, identity, vectors | CC BY 4.0 (UniProt) |
 | GO ontology (`go-basic.obo`) and GOA / GO annotation GAFs | Ontology, labels | CC BY 4.0 (GO Consortium / EBI GOA) |
 | QuickGO REST | Live annotations for the queried accession only | EBI terms of use |
+| AlphaFold DB (prediction API, PDB models) | Research structure artifact (exact-sequence matches only) | CC BY 4.0 (EMBL-EBI / DeepMind) |
 
 ## Unresolved license questions (owner decision before public distribution)
 
@@ -32,6 +33,12 @@ validation results.
 3. **cafaeval (GPLv3)**: used only in the research group, as a separate process. It is not
    imported by the product package and not shipped in the deployment images.
 4. **Project license**: none selected (owner decision).
+5. **Foldseek (GPLv3)**: the official static Linux build is installed only in the
+   research-only `structure_image` and run as a separate process. Its version and tarball
+   sha256 are recorded in each structure artifact manifest. It is not shipped in serving
+   images.
+6. **ProDiT / generative catalogs**: license, contents and provenance have not been
+   verified. No generative catalog may be published until they are reviewed.
 
 ## Third-party software (direct dependencies)
 

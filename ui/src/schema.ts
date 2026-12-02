@@ -2,7 +2,7 @@
 // the Python and UI test suites both validate the same fixtures to keep them aligned.
 import { z } from "zod";
 
-export const SCHEMA_VERSION = "1.0";
+export const SCHEMA_VERSION = "1.1";
 
 const aspect = z.enum(["MF", "BP", "CC"]);
 const status = z.enum([
@@ -20,6 +20,22 @@ const status = z.enum([
   "timeout",
   "unauthorized",
 ]);
+
+const source = z.enum(["neighbor", "prototype", "relationship", "structure", "generative"]);
+const channel = z.object({
+  source,
+  status: z.enum(["disabled", "available", "unavailable", "ineligible", "budget_blocked", "failed"]),
+  version: z.string().nullish(),
+  candidates: z.number(),
+  reason: z.string().nullish(),
+});
+const mode = z.enum(["standard", "generative_enrichment"]);
+const evidenceStatus = z.object({
+  requested_mode: mode,
+  effective_mode: mode,
+  generative_capability: z.boolean(),
+  channels: z.array(channel),
+});
 
 const candidate = z.object({
   accession: z.string(),
@@ -76,6 +92,19 @@ const prediction = z.object({
     prototype_support: z.number().nullish(),
     prototype_similarity: z.number().nullish(),
     related_known_term: z.string().nullish(),
+    additional: z
+      .array(
+        z.object({
+          source,
+          score: z.number(),
+          score_kind: z.string(),
+          version: z.string().nullish(),
+          support: z.array(z.string()),
+          experimental: z.boolean(),
+          limitations: z.array(z.string()),
+        }),
+      )
+      .default([]),
   }),
   limitations: z.array(z.string()),
 });
@@ -93,6 +122,7 @@ const context = z.object({
   candidates: z.number(),
   unsupported_candidates: z.number(),
   shortages: z.array(z.string()),
+  candidate_sources: z.record(z.string(), z.number()).default({}),
 });
 
 const aspectPredictions = z.object({
@@ -123,6 +153,7 @@ export const analysisSchema = z.object({
   rejected_assumptions: z.array(z.string()),
   predictions: z.array(aspectPredictions),
   versions: versions.nullish(),
+  evidence: evidenceStatus,
   annotation_source: z.enum(["live", "snapshot", "unavailable", "none"]),
   lookup_time: z.string().nullish(),
   warnings: z.array(z.string()),
@@ -157,6 +188,7 @@ export type Comparison = z.infer<typeof comparisonSchema>;
 export type Prediction = z.infer<typeof prediction>;
 export type AnnotationT = z.infer<typeof annotation>;
 export type TermChange = z.infer<typeof termChange>;
+export type EvidenceStatusT = z.infer<typeof evidenceStatus>;
 
 export type Payload =
   | { kind: "analysis"; data: Analysis }
