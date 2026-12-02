@@ -1,6 +1,7 @@
 """Static checks of the Modal definition (no network, no deployment)."""
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -45,3 +46,25 @@ def test_names_and_scale_to_zero(modal_app):
 def test_production_refuses_unauthenticated_serving(tmp_path):
     with pytest.raises(RuntimeError, match="ACCESS_TOKEN"):
         create_app(RuntimeSettings(environment=Environment.PRODUCTION, reference_root=tmp_path))
+
+
+def test_cloud_script_stage_lists_cover_every_gate():
+    """Every stage the script gates on must be declared, and classified exactly once."""
+    source = (MODULE.parent / "cloud.ps1").read_text()
+
+    def listed(name: str) -> set[str]:
+        match = re.search(rf"\${name}\s*=\s*@\((.*?)\)", source, re.DOTALL)
+        assert match, name
+        return set(re.findall(r'"([a-z-]+)"', match.group(1)))
+
+    local, metered, optional = (
+        listed("LocalStages"),
+        listed("MeteredStages"),
+        listed("OptionalStages"),
+    )
+    gated = set(re.findall(r'Should-Run "([a-z-]+)"', source))
+    assert gated == local | metered, gated.symmetric_difference(local | metered)
+    assert not (local & metered)  # a stage is local or metered, never both
+    assert optional <= metered  # opt-in stages all reach Modal
+    # Local-only runs must not be refused for budget reasons.
+    assert "$metered -and -not $ConfirmBudget" in source

@@ -24,6 +24,11 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 
 ## Scripted path (Windows)
 
+`-Only` selects stages by name (`github, test, setup, models, data, research, smoke,
+pilot, structures, evidence-pilot, deploy`); an unknown name stops the run. `-Only test`
+and `-Only github` run without `-ConfirmBudget`; every stage that reaches Modal requires
+it.
+
 `deployment/cloud.ps1` runs every step below in order. It pushes to GitHub, runs the
 local checks, creates the volume and secret, downloads the models, builds the yeast
 snapshot and research data, runs the smoke test and the pilot, and deploys. Each step is

@@ -4,6 +4,11 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget -Only deploy
 #
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -Only test
+#
+# -Only takes stage names: github, test, setup, models, data, research, smoke, pilot,
+# structures, evidence-pilot, deploy. An unknown name stops the run (exit 2). Local-only
+# selections (github, test) need no -ConfirmBudget; any stage that reaches Modal does.
 # The optional evidence stages (structures, evidence-pilot) run only when named in -Only.
 # Steps are idempotent and stop at the first failure. Output goes to data\cloud\
 # (git-ignored): run-<time>.log plus one JSON file per Modal step. Secrets are never
@@ -47,9 +52,17 @@ function Invoke-Logged([string]$Name, [string]$Command, [switch]$AllowFailure) {
     return $code
 }
 
+# Stage names, in run order. "local" stages touch nothing billable; every other stage
+# reaches Modal and therefore needs -ConfirmBudget. The optional evidence stages run only
+# when named explicitly in -Only, never as part of a default run.
+$LocalStages    = @("github", "test")
+$MeteredStages  = @("setup", "models", "data", "research", "smoke", "pilot",
+                    "structures", "evidence-pilot", "deploy")
+$OptionalStages = @("structures", "evidence-pilot")
+$AllStages      = $LocalStages + $MeteredStages
+
 function Should-Run([string]$Stage) {
-    $optional = @("structures", "evidence-pilot")
-    if ($optional -contains $Stage) { return $Only -contains $Stage }
+    if ($OptionalStages -contains $Stage) { return $Only -contains $Stage }
     return ($Only.Count -eq 0) -or ($Only -contains $Stage)
 }
 
@@ -60,8 +73,21 @@ function Invoke-Modal([string]$Name, [string]$Arguments) {
 }
 
 Write-Log ("ProtLoom cloud run " + (Get-Date -Format o))
-if (-not $ConfirmBudget) {
-    Write-Log "Refusing to start: pass -ConfirmBudget after checking credit and limits in the Modal dashboard."
+
+$unknown = $Only | Where-Object { $AllStages -notcontains $_ }
+if ($unknown) {
+    Write-Log ("Unknown stage(s): " + ($unknown -join ", ") +
+        ". Known stages: " + ($AllStages -join ", ") + ".")
+    exit 2
+}
+
+$selected = $AllStages | Where-Object { Should-Run $_ }
+$metered = $selected | Where-Object { $MeteredStages -contains $_ }
+Write-Log ("Stages: " + ($selected -join ", "))
+if ($metered -and -not $ConfirmBudget) {
+    Write-Log ("Refusing to start: " + ($metered -join ", ") + " reach Modal. Pass " +
+        "-ConfirmBudget after checking credit and limits in the Modal dashboard, or " +
+        "select only local stages (" + ($LocalStages -join ", ") + ").")
     exit 1
 }
 
