@@ -14,7 +14,8 @@ The adaptive selection is a **hypothesis under test**, not an established result
 benchmark results are reported here because no benchmark has been run. Scores are model
 rankings: they are not probabilities and not experimental evidence.
 
-- Authoritative specification: [`PROJECT_SPECIFICATION.md`](PROJECT_SPECIFICATION.md)
+- Current implementation brief: [Multi-evidence update v1.2](PROTLOOM_MULTI_EVIDENCE_UPDATE.md)
+- Base specification: [`PROJECT_SPECIFICATION.md`](PROJECT_SPECIFICATION.md)
 - Method details and deviations: [`docs/method.md`](docs/method.md)
 - Operations runbook (Modal, sync, rollback, budget): [`docs/runbook.md`](docs/runbook.md)
 - Data/model provenance and third-party notices: [`docs/provenance.md`](docs/provenance.md)
@@ -23,7 +24,7 @@ rankings: they are not probabilities and not experimental evidence.
 
 ```text
 src/protloom/   config, schemas, ontology, service (product orchestration)
-  engine/       knowledge, candidates, context (4 policies), features, labels, predictor, pipeline
+  engine/       knowledge, candidates, context selection and coverage objectives, features, labels, predictor, pipeline
   data/         DuckDB store, FAISS vectors, prototypes, snapshots, preparation, sync, synthetic fixture
   providers/    UniProt, QuickGO (live product lookups only), ProtT5 encoder
   mcp/          FastMCP server and tools (UI bundle built into mcp/static/)
@@ -72,7 +73,7 @@ Prediction stays disabled until the real model is present and the gate is switch
 uv sync --extra model
 uv run python -c "from pathlib import Path; from protloom.engine.predictor import download_checkpoint as d; from protloom.config import MethodConfig as M; m=M().model; print(d(Path('models'), m.checkpoint, m.checkpoint_sha256))"
 $env:PROTLOOM_MODEL_DIR = "models"; $env:PROTLOOM_PREDICTION_ENABLED = "1"
-uv run python -m protloom.mcp.server
+uv run --extra model python -m protloom.mcp.server
 ```
 
 You can inspect the server with any MCP client, for example MCP Inspector, at
@@ -80,12 +81,28 @@ You can inspect the server with any MCP client, for example MCP Inspector, at
 `predict_functions` and `compare_predictions`. The view is served at
 `ui://protloom/analysis.html`.
 
+### Local smoke test with real data
+
+If `data/local-reference/active_version.json` points to a prepared reference, use the
+local checkpoint and keep provider lookups off during the check:
+
+```powershell
+$env:PROTLOOM_REFERENCE_ROOT = "data/local-reference"
+$env:PROTLOOM_MODEL_DIR = "models"
+$env:PROTLOOM_LIVE_PROVIDERS = "0"
+$env:PROTLOOM_PREDICTION_ENABLED = "1"
+uv run --extra model python -m protloom.mcp.server
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp`. Query an accession from the
+active reference so the smoke test uses a pinned published embedding.
+
 ## Reference data
 
 These commands need network access to UniProt, the Gene Ontology site and EBI.
 
 ```powershell
-# Small real subset (yeast reviewed proteins + SGD GAF + UniProt ProtT5 embeddings + GO)
+# Small real subset (yeast reviewed proteins + GOA yeast GAF + UniProt ProtT5 embeddings + GO)
 uv run python -m protloom.data.preparation download --dest data/sources --subset yeast
 uv run python -m protloom.data.preparation files --root data/reference --sources data/sources --publish
 
@@ -93,6 +110,9 @@ uv run python -m protloom.data.preparation files --root data/reference --sources
 uv run python -m protloom.data.sync check --root data/reference
 uv run python -m protloom.data.sync plan --root data/reference --sources data/sources
 ```
+
+For yeast, the reference build still downloads the reviewed Swiss-Prot per-protein
+embedding file and reads the yeast accessions from it.
 
 The full corpus (`--subset full`) streams `goa_uniprot_all.gaf.gz` and the Swiss-Prot
 embeddings file. Plan for tens of GB and run it only as a budget-approved Modal job (see
@@ -114,8 +134,9 @@ uv run python -m research.runner --config research/configs/pilot.toml --evaluate
 
 Research mode loads an explicit snapshot directory, opens no live biological provider and
 records a failure for any target it cannot score. Primary metrics come from the pinned
-official CAFA-evaluator-PK, run as a separate process. Pilot and full benchmark runs have
-**not** been executed.
+official CAFA-evaluator-PK, run as a separate process. The full CAFA benchmark has not been executed. For validation-only selective release,
+set `evaluation.validation_run` to an independent completed run directory. The evaluator
+rejects overlapping cohorts and reports held-out coverage, observed precision and recall loss.
 
 Evidence arms (addendum v1.2) use method names such as `adaptive+structure-adaptive`;
 see `research/configs/pilot-yeast-evidence-modal.toml` and the "Multi-evidence boundary"

@@ -45,6 +45,11 @@ class SelectionPolicy(StrEnum):
 
 class ContextConfig(_Frozen):
     policy: SelectionPolicy = SelectionPolicy.ADAPTIVE
+    objective: Literal["legacy", "mmr", "adaptive_redundancy", "coverage", "fixed_coverage"] = (
+        "legacy"
+    )
+    lambda_max: float = Field(0.25, ge=0, le=1)
+    mu_max: float = Field(0.25, ge=0, le=1)
     budget: int = Field(512, ge=16, le=4096)
     negative_ratio: float = Field(1.0, gt=0, le=10)
     per_protein_cap: int = Field(16, ge=1)

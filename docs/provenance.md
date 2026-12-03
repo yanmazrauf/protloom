@@ -28,8 +28,8 @@ validation results.
 1. **ProtT5 weights**: the HF model card metadata declares no license. The ProtTrans code
    repository license does not automatically cover the weights. Confirm redistribution
    and serving terms with Rostlab.
-2. **TabICL checkpoint**: the code is BSD-3-Clause, but confirm the license of the
-   checkpoint itself from the HF model card.
+2. **TabICL checkpoint**. The official repository's model card lists BSD-3-Clause.
+   ProtLoom checks the pinned classifier's SHA-256 at load time. [Model card](https://huggingface.co/jingang/TabICL)
 3. **cafaeval (GPLv3)**: used only in the research group, as a separate process. It is not
    imported by the product package and not shipped in the deployment images.
 4. **Project license**: none selected (owner decision).

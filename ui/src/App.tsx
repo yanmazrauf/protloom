@@ -67,6 +67,24 @@ export function App() {
     [app, args],
   );
 
+  const onPredict = useCallback(async (generativeEnrichment: boolean) => {
+    if (!app || comparing) return;
+    setComparing(true);
+    setCompareError(null);
+    try {
+      const { additional_assumptions: _drop, ...base } = args;
+      const result = await app.callServerTool({
+        name: "predict_functions",
+        arguments: { ...base, generative_enrichment: generativeEnrichment },
+      });
+      accept(result.structuredContent);
+    } catch {
+      setCompareError("The host could not run the prediction.");
+    } finally {
+      setComparing(false);
+    }
+  }, [app, args, comparing, accept]);
+
   const onExport = useCallback(async () => {
     if (state.phase !== "ready") return;
     const text = analysisToTsv(state.analysis);
@@ -108,6 +126,7 @@ export function App() {
       comparing={comparing}
       compareError={compareError}
       onCompare={app ? onCompare : undefined}
+      onPredict={app ? onPredict : undefined}
       onExport={onExport}
       exportNote={exportNote}
     />

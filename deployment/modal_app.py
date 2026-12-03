@@ -34,6 +34,7 @@ WORKER_CPU, WORKER_MEMORY_MB, WORKER_TIMEOUT_S = 4.0, 16384, 300
 PILOT_GPU, PILOT_TIMEOUT_S = "L4", 6 * 3600
 
 app = modal.App(APP_NAME)
+operations = modal.App(f"{APP_NAME}-operations")
 volume = modal.Volume.from_name(VOLUME_NAME)
 runtime = modal.Secret.from_name(SECRET_NAME)
 
@@ -197,7 +198,7 @@ def _sources(subset: str) -> Path:
     return sources
 
 
-@app.function(
+@operations.function(
     image=ops_image,
     volumes={DATA: volume},
     cpu=4.0,
@@ -320,7 +321,7 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
     raise ValueError(f"Unknown action {action!r}")
 
 
-@app.function(
+@operations.function(
     image=structure_image,
     volumes={DATA: volume},
     cpu=8.0,
@@ -333,8 +334,7 @@ def build_structures(version: str = "") -> dict:
     """Structure evidence artifact for the active snapshot's proteins (research-first).
 
     AlphaFold DB models via the official API, kept only on exact full-length sequence
-    match; Foldseek all-vs-all; written to the product and research artifact roots."""
-    import shutil
+    match; bounded Foldseek all-vs-all in the research artifact root."""
     import subprocess
     import tempfile
 
@@ -346,9 +346,14 @@ def build_structures(version: str = "") -> dict:
     if not active:
         raise ValueError("No active snapshot; build and publish one first")
     snap = snapshots.Snapshot(snapshots.snapshot_path(root, active))
-    expected = snap.store.accession_hashes()
+    hashes = snap.store.accession_hashes()
+    snap.close()
+    expected = {a: hashes[a] for a in sorted(hashes)[:256]}
     version = version or f"afdb-{active}"
-    models = root / "structure-work" / active / "models"  # cached on the volume for retries
+    target = artifact_dir(root / "research", "structure", version)
+    if target.exists():
+        raise ValueError("Structure artifact already exists")
+    models = root / "research" / "structure-work" / active / "first-256"
     counts = fetch_afdb_models(expected, models, workers=16)
     volume.commit()
     work = Path(tempfile.mkdtemp(prefix="structures-"))
@@ -382,11 +387,12 @@ def build_structures(version: str = "") -> dict:
     ).stdout.strip()
     tarball = Path("/opt/foldseek/TARBALL_SHA256").read_text().split()[0]
     path = build_structure_artifact(
-        root,
+        root / "research",
         version,
         models,
         tsv,
         expected_hashes=expected,
+        cutoff=datetime.now(UTC).date().isoformat(),
         foldseek_version=f"{fs_version} (tarball sha256 {tarball})",
         sources=[
             {
@@ -397,10 +403,6 @@ def build_structures(version: str = "") -> dict:
             {"name": "snapshot", "release": active},
         ],
     )
-    research = artifact_dir(root / "research", "structure", version)
-    if not research.exists():
-        research.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(path, research)
     volume.commit()
     manifest = json.loads((path / "manifest.json").read_text())
     return {
@@ -411,7 +413,7 @@ def build_structures(version: str = "") -> dict:
     }
 
 
-@app.function(
+@operations.function(
     image=ops_image,
     volumes={DATA: volume.read_only()},
     cpu=2.0,
@@ -446,7 +448,7 @@ def smoke(accession: str = "") -> dict:
     return json.loads(result.model_dump_json())
 
 
-@app.function(
+@operations.function(
     image=ops_image,
     gpu=PILOT_GPU,
     volumes={DATA: volume},
@@ -470,7 +472,7 @@ def pilot(config_name: str = "pilot-yeast-modal.toml") -> dict:
     return {k: manifest[k] for k in keys}
 
 
-@app.function(
+@operations.function(
     image=ops_image,
     volumes={DATA: volume},
     cpu=4.0,
@@ -488,6 +490,10 @@ def evaluate(config_name: str = "pilot-yeast-modal.toml") -> dict:
     report = evaluate_run(config.output, config)
     volume.commit()
     return report
+
+
+if os.environ.get("PROTLOOM_SERVING_ONLY") != "1":
+    app.include(operations)
 
 
 COSTLY = {

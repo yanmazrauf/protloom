@@ -200,6 +200,28 @@ def test_relationship_source_uses_visible_knowledge(snapshot, method):
 # ------------------------------------------------------------------ context
 
 
+@pytest.mark.parametrize("objective", ["mmr", "adaptive_redundancy", "coverage", "fixed_coverage"])
+def test_coverage_selector_debits_one_membership_and_respects_budget(snapshot, objective):
+    method = MethodConfig.model_validate({"context": {"objective": objective, "budget": 32}})
+    state = make_state(snapshot, method, known=known_terms(snapshot, ROW))
+    candidates = generate_candidates(state, Aspect.MF).candidates
+    pool = build_pools(state, Aspect.MF, candidates)
+    args = (state, Aspect.MF, candidates, pool, SelectionPolicy.ADAPTIVE, 0.8, 0.5, Category.PK)
+    chosen = select_context(*args)
+    again = select_context(*args)
+    np.testing.assert_array_equal(chosen.rows, again.rows)
+    np.testing.assert_array_equal(chosen.cols, again.cols)
+    assert len(chosen.rows) == len(set(zip(chosen.rows, chosen.cols, strict=True))) <= 32
+    assert set(chosen.y) == {0, 1}
+    assert sum(chosen.diagnostics["source_debits"].values()) == len(chosen.rows)
+    memberships = dict(zip(zip(pool.rows, pool.cols, strict=True), pool.memberships, strict=True))
+    assert all(
+        memberships[r, c] & (1 << p)
+        for r, c, p in zip(chosen.rows, chosen.cols, chosen.pool, strict=True)
+    )
+    assert chosen.diagnostics["redundancy_sample"] <= 256
+
+
 def test_largest_remainder_and_redistribution():
     q = largest_remainder({Pool.SEQUENCE: 1, Pool.ANNOTATION: 1, Pool.FUNCTION: 1}, 10)
     assert sum(q.values()) == 10 and sorted(q.values()) == [3, 3, 4]

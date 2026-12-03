@@ -249,6 +249,8 @@ class SupportingNeighbor(_Contract):
 
 
 class PredictionEvidence(_Contract):
+    eligible_positives: int | None = None
+    taxon_decision: Literal["compatible", "incompatible", "unknown"] = "unknown"
     origins: dict[CandidateOrigin, int] = Field(
         default_factory=dict, description="Candidate source -> rank within that source"
     )
@@ -291,6 +293,7 @@ class ContextSummary(_Contract):
     candidates: int
     unsupported_candidates: int
     shortages: list[str] = Field(default_factory=list)
+    selector: dict = Field(default_factory=dict)
     candidate_sources: dict[str, int] = Field(
         default_factory=dict, description="Final candidates contributed by each source"
     )

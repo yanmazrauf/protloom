@@ -76,12 +76,18 @@ def run_cafaeval(
     return results
 
 
+def _metric_by_namespace(
+    results: dict[str, list[dict[str, str]]], method: str, metric: str
+) -> dict[str, float]:
+    return {
+        row["ns"]: float(row[metric])
+        for row in results.get(metric, [])
+        if Path(row.get("filename", "")).stem == method
+    }
+
+
 def fmax_by_namespace(results: dict[str, list[dict[str, str]]], method: str) -> dict[str, float]:
-    out = {}
-    for row in results.get("f", []):
-        if Path(row.get("filename", "")).stem == method or row.get("filename") == f"{method}.tsv":
-            out[row["ns"]] = float(row["f"])
-    return out
+    return _metric_by_namespace(results, method, "f")
 
 
 def read_predictions(path: Path) -> dict[str, dict[str, float]]:
@@ -189,6 +195,7 @@ def source_recall(
     """
     hits: dict[str, dict[str, int]] = defaultdict(lambda: {"all": 0, "eligible": 0})
     totals = {"all": 0}
+    exclusive: dict[str, int] = defaultdict(int)
     eligible_totals: dict[str, int] = defaultdict(int)
     for protein, terms in ground_truth.items():
         known_closure = ontology.closure(known.get(protein, set()))
@@ -204,6 +211,7 @@ def source_recall(
                 1 for g in truth if g in proposed and (source == "any" or source in proposed[g])
             )
             hits[source]["all"] += found
+            exclusive[source] += sum(proposed.get(g) == {source} for g in truth)
             if eligible is not None and protein in eligible.get(source, set()):
                 hits[source]["eligible"] += found
         if eligible is not None:
@@ -213,6 +221,8 @@ def source_recall(
     out: dict[str, dict[str, float]] = {}
     for source, h in sorted(hits.items()):
         out[source] = {"recall_all": h["all"] / totals["all"] if totals["all"] else 0.0}
+        if source != "any":
+            out[source]["unique_observed_hits"] = exclusive[source]
         if eligible is not None and eligible_totals.get(source):
             out[source]["recall_eligible"] = h["eligible"] / eligible_totals[source]
             out[source]["eligible_truth_terms"] = eligible_totals[source]
@@ -278,6 +288,77 @@ def paired_bootstrap(
     }
 
 
+def _release_rows(benchmark, ontology, aspect, predictions):
+    rows = []
+    for protein in benchmark.targets:
+        known = ontology.closure(benchmark.known.get(protein, set())) | ROOTS
+        truth = {
+            t
+            for t in ontology.closure(benchmark.ground_truth.get(protein, set())) - known
+            if ontology.aspect(t) == aspect
+        }
+        if truth:
+            pairs = [
+                (score, g in truth)
+                for g, score in predictions.get(protein, {}).items()
+                if g in ontology.terms and g not in known and ontology.aspect(g) == aspect
+            ]
+            rows.append((len(truth), pairs))
+    return rows
+
+
+def selective_release(development, held_out, precision_targets, bootstrap=0, seed=0):
+    """Choose maximum-release thresholds on validation. Resample held-out proteins as units."""
+    levels: dict[float, list[int]] = {}
+    for _, pairs in development:
+        for score, hit in pairs:
+            counts = levels.setdefault(score, [0, 0])
+            counts[0] += 1
+            counts[1] += int(hit)
+    points = []
+    released = hits = 0
+    for score in sorted(levels, reverse=True):
+        n, correct = levels[score]
+        released += n
+        hits += correct
+        points.append((score, hits / released))
+    results = []
+    for target in precision_targets:
+        if not 0 < target <= 1:
+            raise ValueError("Observed precision target must be in (0, 1]")
+        threshold = min((s for s, p in points if p >= target), default=None)
+        counts = []
+        for total, pairs in held_out:
+            kept = [hit for score, hit in pairs if threshold is not None and score >= threshold]
+            counts.append(
+                (total, len(pairs), sum(hit for _, hit in pairs), len(kept), sum(kept), bool(kept))
+            )
+        matrix = np.array(counts, dtype=int).reshape(-1, 6)
+        total, ranked, all_hits, retained, observed, covered = matrix.sum(axis=0).tolist()
+        ci = []
+        rng = np.random.default_rng(seed)
+        for _ in range(bootstrap if len(matrix) else 0):
+            sample = matrix[rng.integers(len(matrix), size=len(matrix))].sum(axis=0)
+            if sample[3]:
+                ci.append(float(sample[4] / sample[3]))
+        results.append(
+            dict(
+                target_precision=target,
+                threshold=threshold,
+                eligible_proteins=len(matrix),
+                released_terms=retained,
+                observed_hits=observed,
+                observed_precision=observed / retained if retained else None,
+                observed_precision_ci95=np.percentile(ci, [2.5, 97.5]).tolist() if ci else None,
+                coverage=covered / len(matrix) if len(matrix) else None,
+                terms_per_protein=retained / len(matrix) if len(matrix) else None,
+                retained_fraction=retained / ranked if ranked else None,
+                recall_loss=(all_hits - observed) / total if total else None,
+            )
+        )
+    return results
+
+
 def evaluate_run(run_dir: Path, config) -> dict:
     """Official metrics per method and knowledge category, diagnostics and bootstrap CIs."""
     from protloom.data.snapshots import Snapshot
@@ -286,6 +367,11 @@ def evaluate_run(run_dir: Path, config) -> dict:
     ontology = snapshot.ontology
     obo = snapshot.path / "go-basic.obo"
     benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
+    evaluated = set(benchmark.targets[: config.limit_proteins])
+    benchmark.ground_truth = {
+        p: terms for p, terms in benchmark.ground_truth.items() if p in evaluated
+    }
+    benchmark.known = {p: terms for p, terms in benchmark.known.items() if p in evaluated}
     eval_dir = run_dir / "evaluation"
     eval_dir.mkdir(exist_ok=True)
     report: dict = {"evaluator": EVALUATOR, "official": {}, "diagnostics": {}, "bootstrap": {}}
@@ -315,6 +401,8 @@ def evaluate_run(run_dir: Path, config) -> dict:
         report["official"][category] = {
             "targets": len(gt),
             "fmax": {m: fmax_by_namespace(results, m) for m in config.methods},
+            "fmax_weighted": {m: _metric_by_namespace(results, m, "f_w") for m in config.methods},
+            "smin": {m: _metric_by_namespace(results, m, "s") for m in config.methods},
         }
         if config.evaluation.bootstrap and category in config.evaluation.bootstrap_categories:
             report["bootstrap"][category] = {
@@ -362,6 +450,41 @@ def evaluate_run(run_dir: Path, config) -> dict:
             )
             for a in config.aspects
         }
+    if config.evaluation.validation_run is not None:
+        from research.runner import RunConfig
+
+        val_dir = config.evaluation.validation_run
+        val_manifest = json.loads((val_dir / "run.json").read_text(encoding="utf-8"))
+        test_manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        val = RunConfig.model_validate(val_manifest["config"])
+        if any(
+            val_manifest[key] != test_manifest[key]
+            for key in ("snapshot", "model", "method_fingerprint", "code_commit")
+        ):
+            raise ValueError("Validation and holdout require the same snapshot, model and method")
+        dev = load_benchmark(val.targets, val.known, val.ground_truth)
+        dev.targets = dev.targets[: val.limit_proteins]
+        benchmark.targets = benchmark.targets[: config.limit_proteins]
+        if set(dev.targets) & set(benchmark.targets):
+            raise ValueError("Validation and held-out targets overlap")
+        report["selective_release"] = {}
+        for spec in config.specs():
+            if spec.name not in val.methods or config.method_config(spec) != val.method_config(
+                spec
+            ):
+                raise ValueError("Missing matching validation arm")
+            paths = [d / "predictions" / f"{spec.name}.tsv" for d in (val_dir, run_dir)]
+            dev_preds, test_preds = map(read_predictions, paths)
+            report["selective_release"][spec.name] = {
+                a.value: selective_release(
+                    _release_rows(dev, ontology, a, dev_preds),
+                    _release_rows(benchmark, ontology, a, test_preds),
+                    config.evaluation.precision_targets,
+                    config.evaluation.bootstrap,
+                    config.evaluation.seed,
+                )
+                for a in config.aspects
+            }
     (run_dir / "metrics.json").write_text(
         json.dumps(report, indent=2, sort_keys=True), encoding="utf-8"
     )

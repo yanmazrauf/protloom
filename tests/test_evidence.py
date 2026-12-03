@@ -79,7 +79,18 @@ def test_default_off_path_reproduces_pre_evidence_outputs(snapshot, method):
                     [p.go_id, round(p.score, 6), sorted(o.value for o in p.evidence.origins)]
                     for p in aspect.predictions
                 ]
-                assert got_preds == exp["predictions"]
+                # Native BLAS can round the sixth decimal differently across hosts.
+                # Only terms tied in the recorded ranking may exchange positions.
+                expected_rows = exp["predictions"]
+                assert len(got_preds) == len(expected_rows)
+                by_id = {g: (s, origins) for g, s, origins in expected_rows}
+                assert {g for g, _, _ in got_preds} == set(by_id)
+                for (g, score, origins), (_, rank_score, _) in zip(
+                    got_preds, expected_rows, strict=True
+                ):
+                    old_score, old_origins = by_id[g]
+                    assert old_score == rank_score and origins == old_origins
+                    assert score == pytest.approx(old_score, abs=1.000001e-6, rel=0)
             assert result.effective_mode == "standard"
             statuses = {c.source: c.status for c in result.channels}
             assert statuses == {
@@ -154,9 +165,12 @@ def make_structure_artifact(
     for a in rows:
         for b in rows:
             if a == b:
+                lines.append(f"{stems[a]}\t{stems[b]}\t1\t1.01\t1\t1\t0")
                 continue
             fam_a, fam_b = int(records[a].accession[3:]) // 20, int(records[b].accession[3:]) // 20
             prob, tm = (0.95, 0.8) if fam_a == fam_b else (0.2, 0.3)
+            if (a, b) == (30, 31):
+                tm = 1.002  # observed for distinct proteins in a real Foldseek run
             lines.append(f"{stems[a]}\t{stems[b]}.pdb.gz\t{prob}\t{tm}\t0.9\t0.9\t1e-5")
     tsv = work / "aln.tsv"
     tsv.write_text("\n".join(lines) + "\n")
@@ -169,6 +183,7 @@ def make_structure_artifact(
         sources=[{"name": "synthetic-test"}],
         foldseek_version="synthetic",
         expected_hashes=hashes,
+        cutoff=snapshot.manifest.cutoff,
     )
 
 
@@ -204,7 +219,8 @@ def test_structure_artifact_validation_and_mapping(snapshot):
     )
     assert 25 not in evidence.covered_rows and 30 in evidence.covered_rows
     rows, scores = evidence.for_row(30, frozenset(), 50)
-    assert rows.size and np.all(scores == pytest.approx(0.95 * 0.8))
+    assert rows[0] == 31 and scores[0] == pytest.approx(0.95)
+    assert np.all(scores[1:] == pytest.approx(0.95 * 0.8))
     assert all(20 <= r < 40 for r in rows)  # same family only (low-quality hits filtered)
     assert evidence.dropped["below_threshold"] > 0
     with pytest.raises(ArtifactError):
@@ -349,8 +365,10 @@ def make_catalog(snapshot: Snapshot, version: str, encoder: str | None = None) -
         encoder_fingerprint=encoder or snapshot.manifest.encoder.fingerprint,
         sources=[{"name": "synthetic-test"}],
         license_note="synthetic test data",
-        go_release=None,
-        cutoff=None,
+        go_release=snapshot.ontology.data_version,
+        cutoff=snapshot.manifest.cutoff,
+        reviewed_terms=frozenset(t for t, _ in pairs),
+        evidence_policy=snapshot.manifest.evidence_policy,
     )
 
 
@@ -432,7 +450,7 @@ def test_generative_evidence_is_never_a_label(snapshot):
     assert np.array_equal(sel.y, truth.astype(int))  # positives are natural labels only
 
 
-@pytest.mark.parametrize("problem", ["encoder", "checksum", "policy"])
+@pytest.mark.parametrize("problem", ["encoder", "checksum", "policy", "go_release", "version"])
 def test_incompatible_catalog_is_unavailable(snapshot, problem):
     version = f"g-bad-{problem}"
     path = make_catalog(
@@ -444,6 +462,11 @@ def test_incompatible_catalog_is_unavailable(snapshot, problem):
         manifest = json.loads((path / "manifest.json").read_text())
         manifest["eligibility_policy"] = "old-policy"
         (path / "manifest.json").write_text(json.dumps(manifest))
+    if problem in {"go_release", "version"}:
+        manifest_file = path / "manifest.json"
+        manifest = json.loads(manifest_file.read_text())
+        manifest[problem] = "mismatch"
+        manifest_file.write_text(json.dumps(manifest))
     with pytest.raises(ArtifactError):
         load_generative_catalog(snapshot, version)
     method = MethodConfig.model_validate({"generative": {"artifact": version}})

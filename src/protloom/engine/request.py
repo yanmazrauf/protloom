@@ -30,9 +30,11 @@ class RequestState:
     query_descriptor: np.ndarray  # (n_descriptors,)
     excluded: np.ndarray  # sorted unique int64 rows
     knowledge: VisibleKnowledge
+    taxon_id: int | None = None
     query_not: frozenset[str] = frozenset()
     seed: int = 0
     optional: OptionalEvidence = field(default_factory=OptionalEvidence)
+    candidate_origins: dict[str, list[str]] = field(default_factory=dict)
     query_row: int | None = None  # reference row of the query itself (structure lookup)
     query_neighbors: Neighbors = field(init=False)
     _neighbor_cache: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
@@ -108,6 +110,35 @@ class RequestState:
         """Positive counts per column with excluded rows removed."""
         base = self.snapshot.term_count[cols]
         return base - excluded_counts(self.snapshot.labels.propagated, self.excluded, cols)
+
+    def taxon_decision(self, term: str, taxon: int | None):
+        key = (term, taxon)
+        if not hasattr(self, "_taxon_cache"):
+            self._taxon_cache: dict[tuple, str] = {}
+        if key not in self._taxon_cache:
+            self._taxon_cache[key] = self.snapshot.taxonomy.decide(
+                self.snapshot.ontology, term, taxon
+            )
+        return self._taxon_cache[key]
+
+    def eligible_positive_counts(self, cols: np.ndarray) -> np.ndarray:
+        if not self.snapshot.taxonomy.available:
+            return self.term_counts(cols)
+        matrix = self.snapshot.labels.propagated_csc
+        return np.array(
+            [
+                sum(
+                    not self.is_excluded(int(r))
+                    and self.taxon_decision(
+                        str(self.snapshot.term_ids[c]), self.snapshot.row_taxa[int(r)]
+                    )
+                    != "incompatible"
+                    for r in matrix.indices[matrix.indptr[c] : matrix.indptr[c + 1]]
+                )
+                for c in cols
+            ],
+            dtype=int,
+        )
 
     def annotated_total(self, aspect: Aspect) -> int:
         """Proteins with any policy positive in ``aspect``, excluded rows removed."""

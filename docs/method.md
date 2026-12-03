@@ -89,7 +89,8 @@ column lists of each source, so fusion cannot see raw scores of different kinds.
 - **Structural evidence.** AlphaFold DB models are kept only when their full-length
   sequence exactly matches the snapshot sequence. Foldseek all-vs-all hits pass
   `prob >= 0.5`, `alntmscore >= 0.5` and `min(qcov, tcov) >= 0.5`; the evidence score is
-  `prob * alntmscore`, at most 32 neighbors per protein. A query gets structure evidence
+  `prob * min(alntmscore, 1)`, at most 32 neighbors per protein. The loader accepts up
+  to 0.01 of Foldseek TM-score overshoot. A query gets structure evidence
   only when its sequence is identical to a snapshot protein that has a model; arbitrary
   user sequences are never folded or sent anywhere.
   - As a candidate source, structural neighbors' labels are ranked by summed scores.
@@ -102,19 +103,26 @@ column lists of each source, so fusion cannot see raw scores of different kinds.
   flag `PROTLOOM_GENERATIVE_ENRICHMENT` (capability) and the per-request
   `generative_enrichment` toggle. It reads a vetted catalog of per-GO vectors in the
   encoder's space and proposes at most `min(max_terms, per_source)` candidate terms by
-  cosine. The eligibility policy (`generative-eligibility-v1`) fails closed and excludes
+  cosine. The eligibility policy (`generative-eligibility-v2`) fails closed and excludes
   toxin activity (GO:0090729), interspecies interaction (GO:0044419) and their
   descendants. No generator runs in the product: there is no endpoint, and nothing is
   sent to an external model. Results always carry `requested_mode` and `effective_mode`;
   comparisons require the same effective mode.
 - **Default path unchanged.** `tests/fixtures/golden_default_path.json` stores outputs from
-  before v1.2 for 12 cases; `tests/test_evidence.py` asserts they are reproduced exactly
-  with the optional channels disabled.
+  before v1.2 for 12 cases. Tests require identical candidates, provenance, context and
+  ordering across distinct golden scores. Native BLAS differences allow one unit in the
+  sixth decimal of the test scorer and permutations within a recorded tie.
 
 Research arms are named `<policy>[+structure-fixed|+structure-adaptive][+generative]`
 (`research/runner.py`). Each run writes `candidates/<method>.tsv`, records channel status
 per target, and the evaluation reports channel availability and per-source candidate
-recall over all targets and over the eligible subset.
+recall over all targets and over the eligible subset. CAFA reports include weighted
+F-max and S-min when the official evaluator receives an information-accretion
+table. S-min is omitted per method and aspect when the evaluator did not compute it.
+
+A run using the official target files with a reference reconstructed from a newer
+GOA release is a retrospective comparison. Record the GOA and sequence source
+releases and the cutoff alongside the official evaluator and target data version.
 
 ## Deviations and open points
 
@@ -134,10 +142,23 @@ recall over all targets and over the eligible subset.
   Precomputed reference neighbor lists are a candidate optimization once profiled.
 - **TypeScript 5.9** is used for the UI. TypeScript 7.0 (the native compiler) was
   available but not needed.
-- **Method update v1.1 not available.** The v1.2 addendum refers to
-  `PROTLOOM_METHOD_UPDATE.md` (v1.1). That document was not provided, so its features
-  (diversity/coverage context selection, taxonomy checks, selective prediction) have not
-  been implemented. They have not been approximated either.
+- **Selector comparisons.** The standard deployment retains its golden-tested adaptive
+  allocation. The v1.2 evidence pilot uses the `coverage` arm to score a bounded pool
+  by relevance, maximum nonnegative embedding cosine to selected proteins, and
+  diminishing coverage of candidate/label strata. A row with multiple source memberships
+  consumes one quota. The `mmr`, `adaptive_redundancy` and `fixed_coverage` controls
+  use the same pool. No held-out accuracy benefit has been established.
+- **Taxon checks.** During preparation or sync, place pinned computed GO constraints,
+  GO taxon groupings, NCBI nodes.dmp and merged.dmp alongside go-basic.obo.
+  `taxonomy-sources.json` maps each full filename to its HTTPS source URL (`url`),
+  ISO release date (`release`) and SHA-256 (`sha256`). GO releases must agree with the
+  ontology. When the archive date differs from the OBO data version, provide
+  `ontology_sha256` from that archive's go-basic.obo for both GO sources. A cutoff excludes later tables. Checks apply to resolved reference taxa
+  with complete lineages. Older snapshots report unknown compatibility.
+- **Artifact admission.** A catalog must match the GO release, encoder fingerprint,
+  label policy and individually reviewed terms. Product snapshots also require an
+  approved artifact. Historical arms require a dated evidence artifact within the
+  cutoff. The explicitly retrospective research configuration allows later evidence.
 - **Structure experiments are retrospective.** AlphaFold DB is a current release, so
   structural evidence is not time-blind in temporal benchmarks. Results must be reported
   as such.

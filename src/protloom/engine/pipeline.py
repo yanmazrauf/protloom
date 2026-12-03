@@ -72,6 +72,7 @@ class EngineQuery:
     negated: frozenset[str] = frozenset()
     accession: str | None = None
     exclude_rows: Sequence[int] = ()
+    taxon_id: int | None = None
     limit: int | None = 20
     generative_enrichment: bool = False  # request for the optional vetted channel
 
@@ -90,6 +91,7 @@ class EngineResult:
     aspects: list[AspectPredictions]
     timing_ms: dict[str, float] = field(default_factory=dict)
     channels: list[ChannelReport] = field(default_factory=list)
+    candidate_origins: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def effective_mode(self) -> Literal["standard", "generative_enrichment"]:
@@ -108,11 +110,13 @@ class Engine:
         scorer: Scorer,
         *,
         generative_allowed: bool = False,
+        retrospective: bool = False,
     ) -> None:
         self.snapshot = snapshot
         self.method = method
         self.scorer = scorer
         self.generative_allowed = generative_allowed
+        self.retrospective = retrospective and snapshot.manifest.kind == "research"
 
     def excluded_rows(self, query: EngineQuery) -> np.ndarray:
         """Rows of the query's accession, identical sequences and explicit exclusions."""
@@ -134,6 +138,7 @@ class Engine:
             snap,
             self.method,
             generative_requested=query.generative_enrichment,
+            retrospective=self.retrospective,
             generative_allowed=self.generative_allowed,
         )
         return RequestState(
@@ -144,6 +149,7 @@ class Engine:
             excluded=self.excluded_rows(query),
             knowledge=query_knowledge(snap.ontology, query.known),
             query_not=query.negated,
+            taxon_id=query.taxon_id,
             seed=self.method.seed,
             optional=optional,
             query_row=self._query_row(query),
@@ -153,7 +159,8 @@ class Engine:
         """The query's own reference row, only if its sequence is identical (structures
         are tied to an exact sequence)."""
         if not query.accession:
-            return None
+            matches = self.snapshot.rows_with_sequence(sequence_sha256(query.sequence))
+            return matches[0] if len(matches) == 1 else None
         record = self.snapshot.store.protein_by_identifier(query.accession)
         if record is None or record.vector_row is None:
             return None
@@ -189,7 +196,10 @@ class Engine:
             timing[f"aspect_{aspect.value}"] = (time.perf_counter() - t0) * 1000
         timing["total"] = (time.perf_counter() - start) * 1000
         return EngineResult(
-            aspects=results, timing_ms=timing, channels=self._channel_reports(state, contributions)
+            aspects=results,
+            timing_ms=timing,
+            channels=self._channel_reports(state, contributions),
+            candidate_origins=state.candidate_origins,
         )
 
     def _channel_reports(
@@ -218,6 +228,9 @@ class Engine:
         cfg = self.method.context
         pool = generate_candidates(state, aspect)
         candidates = pool.candidates
+        state.candidate_origins.update(
+            {c.go_id: sorted(o.value for o in c.origins) for c in candidates}
+        )
         category = state.knowledge.category(aspect)
         cal = snap.manifest.calibration
         k = knowledge_scalar(state.knowledge, aspect, cal.n_ref[aspect])
@@ -268,6 +281,7 @@ class Engine:
                 candidates=len(candidates),
                 unsupported_candidates=0,
                 shortages=selection.shortages,
+                selector=selection.diagnostics,
                 candidate_sources={o.value: n for o, n in pool.contributions.items()},
             )
             if min(n_pos, n_neg) < cfg.min_rows_per_class:
@@ -314,14 +328,21 @@ class Engine:
     ) -> list[Prediction]:
         snap = self.snapshot
         raw_by_go = {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)}
+        if snap.taxonomy.available and state.taxon_id is not None:
+            raw_by_go = {
+                go: value
+                for go, value in raw_by_go.items()
+                if state.taxon_decision(go, state.taxon_id) != "incompatible"
+            }
         final = propagate_scores(snap.ontology, raw_by_go)
         order = sorted(
-            range(len(candidates)),
+            (i for i, candidate in enumerate(candidates) if candidate.go_id in final),
             key=lambda i: (-final[candidates[i].go_id][0], candidates[i].go_id),
         )
         order = order[:limit] if limit else order
         names = snap.store.term_names(candidates[i].go_id for i in order)
         support_rows = self._supporting_neighbors(state, [candidates[i] for i in order])
+        eligible_counts = state.eligible_positive_counts(np.array([c.col for c in candidates]))
         predictions = []
         for rank, i in enumerate(order, start=1):
             cand = candidates[i]
@@ -338,6 +359,8 @@ class Engine:
                     rank=rank,
                     evidence=PredictionEvidence(
                         origins=dict(cand.origins),
+                        eligible_positives=int(eligible_counts[i]),
+                        taxon_decision=state.taxon_decision(cand.go_id, state.taxon_id),
                         neighbors=support_rows.get(cand.col, []),
                         prototype_support=int(inputs.proto_support[i])
                         if np.isfinite(proto)

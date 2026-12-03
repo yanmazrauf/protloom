@@ -75,6 +75,7 @@ class PredictionRequest(BaseModel):
     snapshot_id: str
     sequence: str
     accession: str | None = None
+    taxon_id: int | None = None
     known: list[KnownTermIn] = Field(default_factory=list)
     negated: list[str] = Field(default_factory=list)
     aspects: list[Aspect]
@@ -325,6 +326,17 @@ class ProtLoomService:
             if sequence is None:
                 return result, None
             self._attach_annotations(accession, snapshot, result)
+        taxon = result.protein.taxon_id if result.protein else None
+        if not snapshot.taxonomy.available or taxon not in snapshot.taxonomy.lineages:
+            result.warnings.append("Taxonomic compatibility could not be checked for this protein.")
+        elif any(
+            not a.negated
+            and snapshot.taxonomy.decide(snapshot.ontology, a.go_id, taxon) == "incompatible"
+            for a in result.known_annotations
+        ):
+            result.warnings.append(
+                "An observed annotation conflicts with the snapshot's taxon constraints."
+            )
         self._attach_assumptions(query.assumptions, snapshot, result)
         return result, sequence
 
@@ -478,6 +490,16 @@ class ProtLoomService:
             except OntologyError as exc:
                 result.rejected_assumptions.append(f"{raw}: {exc}")
                 continue
+            if (
+                snapshot.taxonomy.decide(
+                    ontology, go_id, result.protein.taxon_id if result.protein else None
+                )
+                == "incompatible"
+            ):
+                result.rejected_assumptions.append(
+                    f"{raw}: incompatible with the resolved organism"
+                )
+                continue
             if ontology.is_root(go_id):
                 result.rejected_assumptions.append(f"{raw}: root terms carry no information")
                 continue
@@ -551,6 +573,7 @@ class ProtLoomService:
             sequence=sequence,
             accession=result.protein.accession if result.protein else None,
             known=known,
+            taxon_id=result.protein.taxon_id if result.protein else None,
             negated=negated,
             aspects=query.aspects,
             limit=min(query.limit, self.method.limits.max_results),
@@ -594,16 +617,25 @@ class ProtLoomService:
 
     def compare(self, query: ProteinQuery, additional: list[str]) -> ComparisonResult:
         """Before/after predictions with the same protein, snapshot and settings."""
-        before = self.predict(query)
+        base, sequence = self._analyze(query)
+        if base.status != Status.OK or base.versions is None or sequence is None:
+            return ComparisonResult(status=base.status, message=base.message, before=_trim(base))
+        assert self.registry is not None
+        snapshot_id = base.versions.snapshot_id
+        snapshot = self.registry.get(snapshot_id)
+        before = _trim(self._run(query, base.model_copy(deep=True), sequence, snapshot_id))
         if before.status != Status.OK or before.versions is None:
             return ComparisonResult(status=before.status, message=before.message, before=before)
         after_query = query.model_copy(
             update={"assumptions": list(dict.fromkeys([*query.assumptions, *additional]))}
         )
-        after, sequence = self._analyze(after_query)
-        if after.status != Status.OK or sequence is None:
+        after = base
+        after.assumptions = []
+        after.rejected_assumptions = []
+        self._attach_assumptions(after_query.assumptions, snapshot, after)
+        if after.status != Status.OK:
             return ComparisonResult(status=after.status, message=after.message, before=before)
-        after = _trim(self._run(after_query, after, sequence, before.versions.snapshot_id))
+        after = _trim(self._run(after_query, after, sequence, snapshot_id))
         if after.status != Status.OK or after.versions is None:
             return ComparisonResult(
                 status=after.status, message=after.message, before=before, after=after
@@ -728,6 +760,7 @@ def run_prediction(
                 known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
                 negated=frozenset(request.negated),
                 accession=request.accession,
+                taxon_id=request.taxon_id,
                 limit=request.limit,
                 generative_enrichment=request.generative_enrichment,
             )

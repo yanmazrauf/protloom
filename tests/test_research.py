@@ -51,7 +51,13 @@ def test_official_evaluator_adapter_on_hand_checked_example(tmp_path):
     pred.mkdir()
     (pred / "exact.tsv").write_text("P1\tGO:0000002\t0.9\n")  # propagates to GO:0000001
     (pred / "wrong.tsv").write_text("P1\tGO:0000003\t0.8\n")
-    results = run_cafaeval(obo, pred, gt, tmp_path / "out")
+    ia = tmp_path / "ia.tsv"
+    ia.write_text("GO:0008150\t0\nGO:0000001\t1\nGO:0000002\t1\nGO:0000003\t1\n")
+    results = run_cafaeval(obo, pred, gt, tmp_path / "out", information_accretion=ia)
+    from research.evaluation import _metric_by_namespace
+
+    assert _metric_by_namespace(results, "exact", "s") == {"biological_process": pytest.approx(0)}
+    assert _metric_by_namespace(results, "exact", "f_w") == {"biological_process": pytest.approx(1)}
     assert fmax_by_namespace(results, "exact") == {"biological_process": pytest.approx(1.0)}
     # Both sides propagate to the root, which the default evaluator settings count:
     # predicted {C, root} vs truth {B, A, root} -> P = 1/2, R = 1/3, F = 0.4.
@@ -189,6 +195,17 @@ def test_runner_refuses_product_snapshots(tmp_path):
         ).targets
         == []
     )
+
+
+def test_selective_release_freezes_validation_threshold():
+    from research.evaluation import selective_release
+
+    dev = [(1, [(0.8, True), (0.5, False)])]
+    test = [(1, [(0.1, True), (0.9, False)]), (1, [])]
+    point = selective_release(dev, test, [0.9])[0]
+    assert (point["threshold"], point["observed_precision"], point["coverage"]) == (0.8, 0, 0.5)
+    assert point["recall_loss"] == 0.5
+    assert selective_release([], test, [0.9])[0]["observed_precision"] is None
 
 
 def test_method_spec_parsing():

@@ -75,15 +75,21 @@ uv run modal run deployment/modal_app.py --action evaluate --config pilot-yeast-
 
 Or `deployment\cloud.ps1 -Only structures,evidence-pilot`. `build-structures` runs on CPU
 (8 vCPU, at most 4 h), fetches AlphaFold DB models for the active snapshot (cached on the
-volume) and writes an immutable artifact to `artifacts/structure/<version>` and
-`research/artifacts/structure/<version>`. The product does not use it until
-`[structure] enabled = true` and a weight are set in the method configuration.
+volume). The job selects at most 256 public accessions in canonical order and writes
+to `research/artifacts/structure/<version>`. Product use requires separate validation
+and product approval. The example evidence pilot uses the retrospective research mode.
 
 ## 3. Deploy the private endpoint
 
+Use the serving-only app for deployment so Modal builds and registers only the MCP
+endpoint and inference worker. Maintenance and research jobs run through the manual
+commands above.
+
 ```powershell
 npm.cmd --prefix ui ci; npm.cmd --prefix ui run build
+$env:PROTLOOM_SERVING_ONLY = "1"
 uv run modal deploy deployment/modal_app.py
+Remove-Item Env:PROTLOOM_SERVING_ONLY
 ```
 
 Smoke test with the URL that Modal prints:
@@ -93,11 +99,35 @@ curl.exe https://<workspace>--protloom-mcp.modal.run/healthz
 curl.exe https://<workspace>--protloom-mcp.modal.run/readyz
 ```
 
-Then connect MCP Inspector or a host to `/mcp` with the bearer token. Enable prediction
-only after the budget check, by updating the secret with `PROTLOOM_PREDICTION_ENABLED=1`
-and redeploying. Production refuses to start without an access token unless
-`PROTLOOM_PUBLIC_SERVING=1` is set. That gate stays off until abuse prevention and
-account-level cost protection have been demonstrated.
+After confirming the budget, set `PROTLOOM_PREDICTION_ENABLED=1` in the runtime secret
+and redeploy. Verify access control, the embedded view and one real prediction with
+the same bearer token used by the MCP host.
+
+```powershell
+uv run python -m deployment.smoke_mcp --endpoint https://<modal-host>/mcp --accession <reference-accession> --snapshot <active-snapshot>
+```
+
+The check uses the git-ignored `data/cloud/access-token.txt` by default. Keep
+`PROTLOOM_PUBLIC_SERVING=0` for the private deployment.
+
+A Claude Code project can use the following Streamable HTTP configuration. Set
+`PROTLOOM_MCP_TOKEN` in the client's process environment and keep the value out of
+the configuration file and Git.
+
+```json
+{
+  "mcpServers": {
+    "protloom": {
+      "type": "http",
+      "url": "https://<modal-host>/mcp",
+      "headers": { "Authorization": "Bearer ${PROTLOOM_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+`claude mcp list` checks the client connection. Use `deployment.smoke_mcp` to verify
+a real prediction and the analysis resource.
 
 ## 4. Incidents
 

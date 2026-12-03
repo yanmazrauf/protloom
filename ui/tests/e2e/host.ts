@@ -22,7 +22,7 @@ const bridge = new AppBridge(null, { name: "TestHost", version: "0" }, { serverT
 window.__bridge = bridge;
 bridge.oncalltool = async (params) => {
   window.__calls.push(params);
-  return { content: [{ type: "text", text: "comparison" }], structuredContent: comparison };
+  return { content: [{ type: "text", text: "comparison" }], structuredContent: params.name === 'predict_functions' ? analysis : comparison };
 };
 bridge.ondownloadfile = async (params) => {
   window.__downloads.push(params);

@@ -1,5 +1,9 @@
+import json
+
 import pytest
 
+from protloom.data.snapshots import sha256_file
+from protloom.data.taxonomy import FILES, prepare_taxonomy
 from protloom.ontology import (
     ROOTS,
     Aspect,
@@ -127,3 +131,47 @@ def test_evidence_groups():
     assert evidence_group("iea") == EvidenceGroup.ELECTRONIC
     assert evidence_group("IBA") == EvidenceGroup.PHYLOGENETIC
     assert evidence_group("XYZ") is None
+
+
+def test_pinned_taxon_constraints_are_inherited_and_date_checked(tmp_path):
+    onto = Ontology.from_lines(
+        """format-version: 1.2
+data-version: releases/2022-01-01
+[Term]
+id: GO:0000001
+name: parent
+namespace: biological_process
+[Term]
+id: GO:0000002
+name: child
+namespace: biological_process
+is_a: GO:0000001
+""".splitlines()
+    )
+    sources = [
+        "[Term]\nid: GO:0000001\nrelationship: RO:0002162 NCBITaxon_Union:0000001",
+        "[Term]\nid: NCBITaxon_Union:0000001\nunion_of: NCBITaxon:2\nunion_of: NCBITaxon:3",
+        "1 | 1 |\n2 | 1 |\n3 | 1 |\n4 | 2 |\n5 | 1 |",
+        "9 | 4 |",
+    ]
+    meta = {}
+    for name, content in zip(FILES, sources, strict=True):
+        path = tmp_path / name
+        path.write_text(content)
+        meta[name] = {
+            "release": "2022-01-01",
+            "sha256": sha256_file(path),
+            "url": f"https://example.org/{name}",
+        }
+    (tmp_path / "taxonomy-sources.json").write_text(json.dumps(meta))
+    tax, _, _ = prepare_taxonomy(tmp_path, onto, [3, 4, 5, 9], "2022-01-01")
+    assert [tax.decide(onto, "GO:0000002", t) for t in (3, 4, 9, 5, None)] == [
+        "compatible",
+        "compatible",
+        "compatible",
+        "incompatible",
+        "unknown",
+    ]
+    assert not prepare_taxonomy(tmp_path, onto, [4], "2021-01-01")[0].available
+    (tmp_path / FILES[0]).write_text("changed")
+    assert not prepare_taxonomy(tmp_path, onto, [4], None)[0].available

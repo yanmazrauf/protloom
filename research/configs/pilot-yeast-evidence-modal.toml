@@ -7,6 +7,7 @@
 # active product snapshot; research-snapshot proteins whose sequence differs are dropped
 # (sequence-hash check), and channel availability per target is reported by evaluation.
 name = "pilot1-yeast-evidence"
+retrospective_evidence = true
 snapshot = "/data/research/snapshots/research-yeast-2022"
 targets = "/data/benchmarks/yeast-2022/targets.tsv"
 known = "/data/benchmarks/yeast-2022/known.tsv"
@@ -16,9 +17,13 @@ model_dir = "/data/models"
 limit_proteins = 200
 methods = [
   "adaptive",
+  "coverage",
+  "mmr",
+  "adaptive_redundancy",
+  "fixed_coverage",
   "fixed",
-  "adaptive+structure-fixed",
-  "adaptive+structure-adaptive",
+  "coverage+structure-fixed",
+  "coverage+structure-adaptive",
   "fixed+structure-fixed",
   "knn",
 ]
@@ -31,9 +36,10 @@ weight = 0.3
 bootstrap = 100
 bootstrap_categories = ["PK"]
 contrasts = [
-  ["adaptive+structure-adaptive", "adaptive"],
-  ["adaptive+structure-adaptive", "adaptive+structure-fixed"],
-  ["adaptive+structure-fixed", "fixed+structure-fixed"],
+  ["coverage", "adaptive"],
+  ["coverage+structure-adaptive", "coverage"],
+  ["coverage+structure-adaptive", "coverage+structure-fixed"],
+  ["coverage+structure-fixed", "fixed+structure-fixed"],
 ]
 seed = 0
 top_k = 10

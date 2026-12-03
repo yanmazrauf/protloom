@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from protloom.data.prototypes import Prototypes
 from protloom.data.reference import ReferenceStore
+from protloom.data.taxonomy import TaxonConstraints
 from protloom.data.vectors import VectorIndex
 from protloom.ontology import Aspect, Ontology
 
@@ -141,6 +142,8 @@ def verify_checksums(path: Path, manifest: Manifest) -> None:
     missing = [name for name in ARTIFACTS if not (path / name).is_file()]
     if missing:
         raise SnapshotError(f"Snapshot {manifest.snapshot_id} is missing {missing}")
+    if not set(ARTIFACTS).issubset(manifest.artifacts):
+        raise SnapshotError("Snapshot manifest is missing required checksums")
     for name, expected in manifest.artifacts.items():
         if sha256_file(path / name) != expected:
             raise SnapshotError(f"Checksum mismatch for {name} in {manifest.snapshot_id}")
@@ -182,6 +185,8 @@ def publish(root: Path, snapshot_id: str, *, verify: bool = True) -> None:
     if verify:
         verify_checksums(path, manifest)
     previous = active_snapshot_id(root)
+    if previous == snapshot_id:
+        return
     _write_pointer(
         root,
         {
@@ -260,6 +265,19 @@ class Snapshot:
         self.store = ReferenceStore(path / "biology.duckdb")
         #: Validated optional artifacts mapped onto this snapshot (read-only once loaded).
         self.artifact_cache: dict[tuple, object] = {}
+
+    @cached_property
+    def taxonomy(self) -> TaxonConstraints:
+        if "taxonomy.json" not in self.manifest.artifacts:
+            return TaxonConstraints()
+        path = self.path / "taxonomy.json"
+        if sha256_file(path) != self.manifest.artifacts["taxonomy.json"]:
+            raise SnapshotError("Taxonomy checksum mismatch")
+        return TaxonConstraints.model_validate_json(path.read_bytes())
+
+    @cached_property
+    def row_taxa(self) -> dict[int, int | None]:
+        return self.store.row_taxa()
 
     @cached_property
     def vectors(self) -> VectorIndex:

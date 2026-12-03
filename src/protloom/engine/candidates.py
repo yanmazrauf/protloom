@@ -96,6 +96,17 @@ def generate_candidates(state: RequestState, aspect: Aspect) -> CandidatePool:
         dtype=bool,
     )
     eligible = cols[allowed]
+    if snap.taxonomy.available and state.taxon_id is not None:
+        eligible = eligible[
+            np.array(
+                [
+                    state.taxon_decision(str(go_ids[c]), state.taxon_id) != "incompatible"
+                    for c in eligible
+                ],
+                dtype=bool,
+            )
+        ]
+    eligible = eligible[state.eligible_positive_counts(eligible) > 0]
     sources: dict[CandidateOrigin, list[EvidenceRecord]] = {}
 
     # 1. neighbor support

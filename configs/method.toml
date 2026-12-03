@@ -19,6 +19,9 @@ cooccurrence_smoothing = 1.0
 
 [context]
 policy = "adaptive"            # adaptive | function_conditioned | fixed | nearest
+objective = "legacy"           # coverage, mmr, adaptive_redundancy, fixed_coverage in research
+lambda_max = 0.25
+mu_max = 0.25
 budget = 512                   # context rows per aspect
 negative_ratio = 1.0           # provisional negatives per positive
 per_protein_cap = 16

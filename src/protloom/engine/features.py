@@ -110,7 +110,9 @@ def protein_descriptors(
         if codes.size:
             out[row, 1:21] = np.bincount(codes, minlength=20) / codes.size
     if pca_components.shape[0]:
-        out[:, 21:] = (vectors - pca_mean) @ pca_components.T
+        for start in range(0, len(vectors), 32768):
+            block = slice(start, start + 32768)
+            out[block, 21:] = (vectors[block] - pca_mean) @ pca_components.T
     return out
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -76,6 +77,7 @@ def resolve_optional_evidence(
     snapshot: Snapshot,
     method: MethodConfig,
     *,
+    retrospective: bool = False,
     generative_requested: bool = False,
     generative_allowed: bool = False,
 ) -> OptionalEvidence:
@@ -95,6 +97,7 @@ def resolve_optional_evidence(
     else:
         key = (
             "structure",
+            retrospective,
             cfg.artifact,
             cfg.min_probability,
             cfg.min_alignment_tm,
@@ -107,6 +110,7 @@ def resolve_optional_evidence(
                 lambda: load_structure_evidence(
                     snapshot,
                     cfg.artifact or "",
+                    retrospective=retrospective,
                     min_probability=cfg.min_probability,
                     min_alignment_tm=cfg.min_alignment_tm,
                     min_coverage=cfg.min_coverage,
@@ -117,7 +121,15 @@ def resolve_optional_evidence(
                 status=ChannelStatus.AVAILABLE,
                 version=cfg.artifact,
             )
-        except (ArtifactError, OSError, ValueError, KeyError) as exc:
+        except (
+            ArtifactError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            EOFError,
+            BadZipFile,
+        ) as exc:
             log.warning("structure artifact %s unavailable: %s", cfg.artifact, exc)
             out.reports[CandidateOrigin.STRUCTURE] = ChannelReport(
                 source=CandidateOrigin.STRUCTURE,
@@ -137,11 +149,21 @@ def resolve_optional_evidence(
         try:
             out.generative = _cached(
                 snapshot,
-                ("generative", gen.artifact),
-                lambda: load_generative_catalog(snapshot, gen.artifact or ""),
+                ("generative", gen.artifact, retrospective),
+                lambda: load_generative_catalog(
+                    snapshot, gen.artifact or "", retrospective=retrospective
+                ),
             )
             status, reason = ChannelStatus.AVAILABLE, None
-        except (ArtifactError, OSError, ValueError) as exc:
+        except (
+            ArtifactError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            EOFError,
+            BadZipFile,
+        ) as exc:
             log.warning("generative artifact %s unavailable: %s", gen.artifact, exc)
             status, reason = ChannelStatus.UNAVAILABLE, "Generative artifact failed validation"
     out.reports[CandidateOrigin.GENERATIVE] = ChannelReport(

@@ -38,6 +38,8 @@ from research.baselines.methods import LightGBMBaseline, frequency, knn, read_ex
 from research.datasets.benchmark import load_benchmark
 
 POLICY_METHODS = {p.value: p for p in SelectionPolicy}
+OBJECTIVES = {"mmr", "adaptive_redundancy", "coverage", "fixed_coverage"}
+POLICY_METHODS.update(dict.fromkeys(OBJECTIVES, SelectionPolicy.ADAPTIVE))
 BASELINES = {"frequency", "knn", "knn_candidates", "lightgbm"}
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODIFIERS = {"structure-fixed", "structure-adaptive", "generative"}
@@ -81,6 +83,8 @@ class EvaluationSettings(BaseModel):
     contrasts: list[tuple[str, str]] = [("adaptive", "fixed"), ("adaptive", "function_conditioned")]
     top_k: int = 10
     bootstrap_categories: list[str] = ["PK"]
+    validation_run: Path | None = None  # completed independent development run
+    precision_targets: list[float] = [0.5, 0.7, 0.9]
 
 
 class RunConfig(BaseModel):
@@ -102,6 +106,7 @@ class RunConfig(BaseModel):
     structure: dict = Field(
         default_factory=dict, description="StructureConfig overrides for +structure-* arms"
     )
+    retrospective_evidence: bool = False
     generative_artifact: str | None = None
     evaluation: EvaluationSettings = EvaluationSettings()
 
@@ -111,6 +116,8 @@ class RunConfig(BaseModel):
     def method_config(self, spec: MethodSpec) -> MethodConfig:
         """Base method config plus the optional evidence enabled by the arm."""
         raw = json.loads(json.dumps(self.method))
+        if spec.base in OBJECTIVES:
+            raw["context"] = {**raw.get("context", {}), "objective": spec.base}
         if spec.structure:
             raw["structure"] = {**self.structure, "enabled": True, "integration": spec.structure}
         if spec.generative:
@@ -134,6 +141,8 @@ class RunConfig(BaseModel):
             value = getattr(config, key)
             if value is not None and not value.is_absolute():
                 setattr(config, key, (base / value).resolve())
+        if config.evaluation.validation_run is not None:
+            config.evaluation.validation_run = (base / config.evaluation.validation_run).resolve()
         config.external = {
             k: v if v.is_absolute() else (base / v).resolve() for k, v in config.external.items()
         }
@@ -190,7 +199,7 @@ def run(
     """Run all targets × methods; ``checkpoint`` (e.g. a volume commit) is called every
     ``checkpoint_every`` targets so an interrupted run resumes from saved progress."""
     snapshot = Snapshot(config.snapshot, verify=True)
-    if snapshot.manifest.kind == "production":
+    if snapshot.manifest.kind not in {"research", "synthetic_fixture"}:
         raise ValueError("Research runs must use a research (or fixture/subset) snapshot")
     method_cfg = MethodConfig.model_validate(config.method)
     benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
@@ -200,6 +209,27 @@ def run(
     (out / "candidates").mkdir(parents=True, exist_ok=True)
     specs = {s.name: s for s in config.specs()}
     progress_path = out / "progress.jsonl"
+    from protloom.data.snapshots import sha256_file
+
+    identity = {
+        "config": config.model_dump(mode="json", exclude={"evaluation"}),
+        "snapshot": sha256_file(config.snapshot / "manifest.json"),
+        "inputs": {
+            str(p): sha256_file(p)
+            for p in [config.targets, config.ground_truth, config.known, *config.external.values()]
+            if p.exists()
+        },
+        "arm_methods": {s.name: config.method_config(s).fingerprint() for s in specs.values()},
+        "commit": _git_commit(),
+    }
+    identity_path = out / "run-identity.json"
+    if identity_path.exists():
+        if json.loads(identity_path.read_bytes()) != identity:
+            raise ValueError("Run inputs changed. Choose a fresh output directory.")
+    elif progress_path.exists():
+        raise ValueError("Previous output lacks a run identity. Choose a fresh output directory.")
+    else:
+        identity_path.write_text(json.dumps(identity, sort_keys=True), encoding="utf-8")
     done = set()
     if progress_path.exists():
         for line in progress_path.read_text(encoding="utf-8").splitlines():
@@ -222,6 +252,7 @@ def run(
             config.method_config(s),
             scorer or _unavailable,
             generative_allowed=s.generative,
+            retrospective=config.retrospective_evidence,
         )
         for s in specs.values()
         if s.is_policy
@@ -250,6 +281,7 @@ def run(
                 start = time.perf_counter()
                 status, n = "ok", 0
                 channels: dict[str, str] = {}
+                contexts: dict = {}
                 if query is None:
                     status = reason
                 elif spec.is_policy and model_error:
@@ -257,7 +289,7 @@ def run(
                 else:
                     try:
                         if spec.is_policy:
-                            scores, origins, channels = _policy_scores(
+                            scores, origins, channels, contexts = _policy_scores(
                                 spec, arm_engines[name], query
                             )
                             _append_candidates(out / "candidates" / f"{name}.tsv", protein, origins)
@@ -279,6 +311,7 @@ def run(
                 }
                 if channels:
                     entry["channels"] = channels
+                    entry["contexts"] = contexts
                 progress.write(json.dumps(entry) + "\n")
                 progress.flush()
 
@@ -328,26 +361,29 @@ def _query(
         aspects=aspects,
         known=terms,
         accession=record.accession,
+        taxon_id=record.organism_id,
         limit=None,
     ), "ok"
 
 
 def _policy_scores(
     spec: MethodSpec, engine: Engine, query: EngineQuery
-) -> tuple[dict[str, float], dict[str, list[str]], dict[str, str]]:
+) -> tuple[dict[str, float], dict[str, list[str]], dict[str, str], dict]:
     """Scores, candidate origins per term and optional channel statuses for one arm."""
     if spec.generative:
         query = replace(query, generative_enrichment=True)
     result = engine.predict(query, POLICY_METHODS[spec.base])
     scores: dict[str, float] = {}
-    origins: dict[str, list[str]] = {}
     for aspect in result.aspects:
         if aspect.outcome == AspectOutcome.PREDICTED:
             for p in aspect.predictions:
                 scores[p.go_id] = p.score
-                origins[p.go_id] = sorted(o.value for o in p.evidence.origins)
     channels = {c.source.value: c.status.value for c in result.channels}
-    return scores, origins, channels
+    contexts = {
+        a.aspect.value: a.context.model_dump(mode="json") if a.context else None
+        for a in result.aspects
+    }
+    return scores, result.candidate_origins, channels, contexts
 
 
 def _append_candidates(path: Path, protein: str, origins: dict[str, list[str]]) -> None:

@@ -11,6 +11,7 @@ export type ViewProps = {
   comparing: boolean;
   compareError: string | null;
   onCompare?: (terms: string[], generativeEnrichment: boolean) => void;
+  onPredict?: (generativeEnrichment: boolean) => void;
   onExport: () => void;
   exportNote: string | null;
 };
@@ -38,13 +39,14 @@ export function View(props: ViewProps) {
       )}
       {analysis.protein && analysis.status !== "ambiguous_identity" && <KnownAnnotations analysis={analysis} />}
       <Predictions analysis={analysis} />
-      {analysis.predictions.length > 0 && (
+      {analysis.status === "ok" && analysis.protein && (
         <Compare
           comparison={props.comparison}
           busy={props.comparing}
           error={props.compareError}
           enrichmentAvailable={analysis.evidence.generative_capability}
           onCompare={props.onCompare}
+          onPredict={props.onPredict}
         />
       )}
       <Footer analysis={analysis} onExport={props.onExport} exportNote={props.exportNote} />

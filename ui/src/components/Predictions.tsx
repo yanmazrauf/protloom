@@ -8,6 +8,7 @@ function Evidence({ p }: { p: Prediction }) {
   return (
     <div className="evidence small">
       <p>Candidate sources: {Object.entries(e.origins).map(([o, r]) => `${o} (rank ${r})`).join(", ") || "—"}</p>
+      {e.eligible_positives != null && <p>Eligible reference proteins with this annotation: {e.eligible_positives}</p>}
       {e.neighbors.length > 0 && (
         <p>
           Similar reference proteins annotated with this term:{" "}

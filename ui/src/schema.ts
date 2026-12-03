@@ -89,6 +89,8 @@ const prediction = z.object({
     neighbors: z.array(
       z.object({ accession: z.string(), similarity: z.number(), evidence_codes: z.array(z.string()) }),
     ),
+    eligible_positives: z.number().int().nonnegative().nullish(),
+    taxon_decision: z.enum(['compatible', 'incompatible', 'unknown']).optional(),
     prototype_support: z.number().nullish(),
     prototype_similarity: z.number().nullish(),
     related_known_term: z.string().nullish(),

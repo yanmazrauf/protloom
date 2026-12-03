@@ -24,14 +24,14 @@ import json
 import logging
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from protloom.data.snapshots import Snapshot, sha256_file
+from protloom.data.snapshots import SNAPSHOT_ID, Snapshot, sha256_file
 from protloom.data.vectors import InvalidVectorError, normalize_vectors
 from protloom.ontology import Ontology, OntologyError
 
@@ -49,7 +49,7 @@ EXCLUDED_GENERATIVE_ROOTS = frozenset(
         "GO:0044419",  # biological process involved in interspecies interaction
     }
 )
-ELIGIBILITY_POLICY_VERSION = "generative-eligibility-v1"
+ELIGIBILITY_POLICY_VERSION = "generative-eligibility-v2"
 
 THREE_TO_ONE = {
     "ALA": "A",
@@ -102,7 +102,7 @@ class ArtifactManifest(BaseModel):
 
 
 def artifact_dir(root: Path, kind: str, version: str) -> Path:
-    if not version or "/" in version or "\\" in version or version.startswith("."):
+    if not SNAPSHOT_ID.fullmatch(version):
         raise ArtifactError(f"Invalid artifact version {version!r}")
     return root / "artifacts" / kind / version
 
@@ -111,6 +111,8 @@ def _load_manifest(path: Path, kind: str, files: tuple[str, ...]) -> ArtifactMan
     manifest = ArtifactManifest.model_validate_json(
         (path / "manifest.json").read_text(encoding="utf-8")
     )
+    if manifest.version != path.name or not manifest.sources or not manifest.license.strip():
+        raise ArtifactError("Missing or mismatched artifact provenance")
     if manifest.kind != kind:
         raise ArtifactError(f"Expected a {kind} artifact, found {manifest.kind}")
     for name in files:
@@ -143,10 +145,28 @@ class StructureEvidence:
         return rows[keep][:limit], scores[keep][:limit]
 
 
+def _check_scope(snapshot: Snapshot, manifest: ArtifactManifest, retrospective: bool) -> None:
+    if (
+        snapshot.manifest.kind in {"production", "real_subset"}
+        and not manifest.approved_for_product
+    ):
+        raise ArtifactError("Artifact has no product approval")
+    if (
+        snapshot.manifest.cutoff
+        and not retrospective
+        and (
+            not manifest.cutoff
+            or date.fromisoformat(manifest.cutoff) > date.fromisoformat(snapshot.manifest.cutoff)
+        )
+    ):
+        raise ArtifactError("Evidence is not dated within the historical cutoff")
+
+
 def load_structure_evidence(
     snapshot: Snapshot,
     version: str,
     *,
+    retrospective: bool = False,
     min_probability: float,
     min_alignment_tm: float,
     min_coverage: float,
@@ -159,7 +179,15 @@ def load_structure_evidence(
     """
     path = artifact_dir(snapshot.path.parent.parent, "structure", version)
     manifest = _load_manifest(path, "structure", STRUCTURE_FILES)
+    _check_scope(snapshot, manifest, retrospective)
     structures = json.loads((path / "structures.json").read_text(encoding="utf-8"))
+    if not isinstance(structures, list) or not all(
+        isinstance(e, dict)
+        and isinstance(e.get("accession"), str)
+        and isinstance(e.get("sequence_sha256"), str)
+        for e in structures
+    ):
+        raise ArtifactError("Malformed structure identities")
     hashes = snapshot.store.accession_hashes()
     rows_by_acc = {
         rec.accession: rec.vector_row
@@ -180,15 +208,30 @@ def load_structure_evidence(
         q, t = data["query"], data["target"]
         prob, tm = data["prob"], data["alntmscore"]
         qcov, tcov = data["qcov"], data["tcov"]
+    arrays = (q, t, prob, tm, qcov, tcov)
+    if any(a.ndim != 1 or a.shape != q.shape for a in arrays):
+        raise ArtifactError("Misaligned structure hit columns")
+    if any(a.dtype.kind not in "iu" or np.any((a < 0) | (a >= len(structures))) for a in (q, t)):
+        raise ArtifactError("Invalid structure hit index")
+    # Foldseek's approximate TM-score can slightly exceed one even for distinct
+    # proteins. Accept a 1% overshoot and cap its contribution to similarity.
+    nonself = q != t
+    if any(
+        a.dtype.kind not in "fiu"
+        or not np.isfinite(a[nonself]).all()
+        or np.any((a[nonself] < 0) | (a[nonself] > upper))
+        for a, upper in ((prob, 1.0), (tm, 1.01), (qcov, 1.0), (tcov, 1.0))
+    ):
+        raise ArtifactError("Invalid structure hit score")
     ok = (
         (prob >= min_probability)
         & (tm >= min_alignment_tm)
         & (np.minimum(qcov, tcov) >= min_coverage)
-        & (q != t)
+        & nonself
     )
     dropped["below_threshold"] = int((~ok).sum())
     grouped: dict[int, list[tuple[float, int]]] = {}
-    for qi, ti, score in zip(q[ok], t[ok], (prob * tm)[ok], strict=True):
+    for qi, ti, score in zip(q[ok], t[ok], prob[ok] * np.minimum(tm[ok], 1.0), strict=True):
         qr, tr = index_to_row.get(int(qi)), index_to_row.get(int(ti))
         if qr is None or tr is None or qr == tr:
             continue
@@ -315,6 +358,7 @@ def build_structure_artifact(
     sources: list[dict[str, str]],
     foldseek_version: str,
     expected_hashes: dict[str, str] | None = None,
+    cutoff: str | None = None,
 ) -> Path:
     """Assemble a structure artifact from AFDB models and a Foldseek all-vs-all TSV with
     columns ``query,target,prob,alntmscore,qcov,tcov,evalue`` (query/target = file stems).
@@ -375,6 +419,7 @@ def build_structure_artifact(
     manifest = ArtifactManifest(
         kind="structure",
         version=version,
+        cutoff=cutoff,
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
         sources=sources,
         license="AlphaFold DB models: CC BY 4.0; Foldseek (GPLv3) used as an external tool",
@@ -423,9 +468,17 @@ class GenerativeCatalog:
     excluded: int
 
 
-def load_generative_catalog(snapshot: Snapshot, version: str) -> GenerativeCatalog:
+def load_generative_catalog(
+    snapshot: Snapshot, version: str, *, retrospective: bool = False
+) -> GenerativeCatalog:
     path = artifact_dir(snapshot.path.parent.parent, "generative", version)
     manifest = _load_manifest(path, "generative", GENERATIVE_FILES)
+    _check_scope(snapshot, manifest, retrospective)
+    if (
+        manifest.go_release != snapshot.ontology.data_version
+        or manifest.parameters.get("evidence_policy") != snapshot.manifest.evidence_policy
+    ):
+        raise ArtifactError("Catalog GO release or evidence policy differs from the snapshot")
     if manifest.encoder_fingerprint != snapshot.manifest.encoder.fingerprint:
         raise ArtifactError("Generative catalog encoder differs from the snapshot encoder")
     if manifest.eligibility_policy != ELIGIBILITY_POLICY_VERSION:
@@ -435,7 +488,7 @@ def load_generative_catalog(snapshot: Snapshot, version: str) -> GenerativeCatal
         vectors = normalize_vectors(np.load(path / "vectors.npy"), snapshot.vectors.dim)
     except InvalidVectorError as exc:
         raise ArtifactError(f"Invalid generative vectors: {exc}") from exc
-    if len(term_ids) != vectors.shape[0]:
+    if len(term_ids) != len(set(term_ids)) or len(term_ids) != vectors.shape[0]:
         raise ArtifactError("Generative catalog term/vector count mismatch")
     keep = [i for i, t in enumerate(term_ids) if eligible_generative_term(snapshot.ontology, t)]
     return GenerativeCatalog(
@@ -456,6 +509,8 @@ def build_generative_catalog(
     encoder_fingerprint: str,
     sources: list[dict[str, str]],
     license_note: str,
+    evidence_policy: str,
+    reviewed_terms: frozenset[str],
     go_release: str | None,
     cutoff: str | None,
 ) -> Path:
@@ -463,7 +518,11 @@ def build_generative_catalog(
     out = artifact_dir(root, "generative", version)
     if out.exists():
         raise ArtifactError(f"Artifact {version} already exists; artifacts are immutable")
-    accepted = [(t, v) for t, v in term_vectors if eligible_generative_term(ontology, t)]
+    accepted = [
+        (t, v)
+        for t, v in term_vectors
+        if t in reviewed_terms and eligible_generative_term(ontology, t)
+    ]
     if not accepted:
         raise ArtifactError("No eligible terms for the generative catalog")
     staging = out.with_name(f".staging-{version}")
@@ -481,6 +540,7 @@ def build_generative_catalog(
         go_release=go_release,
         cutoff=cutoff,
         eligibility_policy=ELIGIBILITY_POLICY_VERSION,
+        parameters={"evidence_policy": evidence_policy},
         counts={"terms": len(accepted)},
     )
     (staging / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")

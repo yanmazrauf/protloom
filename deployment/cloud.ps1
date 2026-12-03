@@ -165,12 +165,19 @@ if (Should-Run "evidence-pilot") {
 
 # 6. Private endpoint with prediction enabled (token required, 1 GPU container max)
 if (Should-Run "deploy") {
+    $status = 0
     $token = (Get-Content (Join-Path $CloudDir "access-token.txt") -Raw).Trim()
+    if ($token -notmatch '^[A-Za-z0-9_-]{32,128}$') { throw "Invalid local deployment token format." }
     cmd /c ("uv run modal secret create protloom-runtime PROTLOOM_ACCESS_TOKEN=" + $token +
         " PROTLOOM_PREDICTION_ENABLED=1 --force >NUL 2>&1")
     if ($LASTEXITCODE -ne 0) { throw "Step failed: secret update" }
     Write-Log "`n== secret updated: prediction enabled"
-    Invoke-Logged "deploy" "uv run modal deploy deployment/modal_app.py" | Out-Null
+    $env:PROTLOOM_SERVING_ONLY = "1"
+    try {
+        Invoke-Logged "deploy" "uv run modal deploy deployment/modal_app.py" | Out-Null
+    } finally {
+        Remove-Item Env:PROTLOOM_SERVING_ONLY
+    }
     $url = (Select-String -Path $Log -Pattern "https://[a-z0-9-]+--protloom-mcp(?!-dev)[a-z0-9.-]*\.modal\.run" |
         Select-Object -Last 1).Matches.Value
     if (-not $url) { throw "Could not find the endpoint URL in the deploy output" }
@@ -185,11 +192,13 @@ if (Should-Run "deploy") {
     $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Method Post -Uri ($url + "/mcp") -Headers $headers -ContentType "application/json" -Body $init
     Write-Log ("mcp initialize " + $r.StatusCode)
     try {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Method Post -Uri ($url + "/mcp") -ContentType "application/json" -Body $init | Out-Null
-        Write-Log "!! unauthenticated request was accepted"
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Method Post -Uri ($url + "/mcp") -Headers @{ Accept = "application/json, text/event-stream" } -ContentType "application/json" -Body $init | Out-Null
     } catch {
-        Write-Log ("unauthenticated request rejected: " + $_.Exception.Message)
+        $status = [int]$_.Exception.Response.StatusCode
+        if ($status -notin @(401, 403)) { throw }
+        Write-Log "Unauthenticated MCP request rejected ($status)."
     }
+    if ($status -notin @(401, 403)) { throw "Unauthenticated MCP request was accepted." }
 }
 
 Write-Log ("`nDone " + (Get-Date -Format o) + ". Log: " + $Log)

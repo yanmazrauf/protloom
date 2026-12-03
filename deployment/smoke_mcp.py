@@ -1,0 +1,84 @@
+"""Verify the private Modal MCP endpoint using one prediction on a reference accession."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
+
+from protloom.mcp.server import UI_URI
+
+INIT = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "protloom-deployment-smoke", "version": "1"},
+    },
+}
+
+
+async def verify(endpoint: str, token: str, accession: str, snapshot: str) -> None:
+    parsed = urlsplit(endpoint)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname is None
+        or not parsed.hostname.endswith(".modal.run")
+        or parsed.path != "/mcp"
+        or parsed.username
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Expected an HTTPS modal.run URL ending in /mcp")
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as anonymous:
+        denial = await anonymous.post(
+            endpoint, json=INIT, headers={"Accept": "application/json, text/event-stream"}
+        )
+    if denial.status_code not in {401, 403}:
+        raise RuntimeError(f"Expected access denial, received HTTP {denial.status_code}")
+
+    async with Client(StreamableHttpTransport(endpoint, auth=token), timeout=360) as client:
+        names = {tool.name for tool in await client.list_tools()}
+        if (
+            not {"search_proteins", "analyze_protein", "predict_functions", "compare_predictions"}
+            <= names
+        ):
+            raise RuntimeError("Expected tools are missing")
+        if not await client.read_resource(UI_URI):
+            raise RuntimeError("MCP analysis interface is missing")
+        result = await client.call_tool(
+            "predict_functions", {"accession": accession, "aspects": ["CC"], "limit": 5}
+        )
+        payload = result.structured_content or {}
+        versions = payload.get("versions") or {}
+        if payload.get("status") != "ok" or versions.get("snapshot_id") != snapshot:
+            raise RuntimeError(
+                f"Prediction unavailable on the expected snapshot ({payload.get('status')})"
+            )
+        if not versions.get("model", "").startswith("TabICLClassifier:") or not any(
+            aspect.get("predictions") for aspect in payload.get("predictions", [])
+        ):
+            raise RuntimeError("Expected real TabICL predictions")
+    print(f"Verified access control, MCP tools, UI and TabICL prediction on {snapshot}.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--endpoint", required=True)
+    parser.add_argument("--token-file", type=Path, default=Path("data/cloud/access-token.txt"))
+    parser.add_argument("--accession", required=True)
+    parser.add_argument("--snapshot", required=True)
+    args = parser.parse_args()
+    token = args.token_file.read_text(encoding="utf-8-sig").strip()
+    asyncio.run(verify(args.endpoint, token, args.accession, args.snapshot))
+
+
+if __name__ == "__main__":
+    main()

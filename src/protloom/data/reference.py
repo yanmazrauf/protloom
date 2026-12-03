@@ -233,6 +233,13 @@ class ReferenceStore:
             "FROM function_statistics ORDER BY term_index"
         ).fetchall()
 
+    def row_taxa(self) -> dict[int, int | None]:
+        return dict(
+            self._con.execute(
+                "SELECT vector_row, organism_id FROM proteins WHERE vector_row IS NOT NULL"
+            ).fetchall()
+        )
+
     def row_sequence_hashes(self) -> list[tuple[int, str]]:
         return self._con.execute(
             "SELECT vector_row, sequence_sha256 FROM proteins "

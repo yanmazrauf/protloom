@@ -40,6 +40,16 @@ test("fits a narrow viewport without horizontal overflow", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test("runs one prediction only after an explicit click", async ({ page }) => {
+  const view = await open(page);
+  await view.getByRole("checkbox", { name: /generative enrichment/i }).check();
+  expect(await page.evaluate(() => window.__calls.length)).toBe(0);
+  await view.getByRole("button", { name: "Predict functions" }).click();
+  await expect.poll(() => page.evaluate(() => window.__calls)).toMatchObject([
+    { name: "predict_functions", arguments: { accession: "X0S030", limit: 8, generative_enrichment: true } },
+  ]);
+});
+
 test("runs an explicit comparison through the host bridge", async ({ page }) => {
   const view = await open(page);
   await view.getByLabel("Assume additional GO terms").fill("GO:9910003");

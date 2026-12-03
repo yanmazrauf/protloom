@@ -14,6 +14,7 @@ Usage (developer commands)::
 from __future__ import annotations
 
 import argparse
+import csv
 import gzip
 import hashlib
 import json
@@ -206,16 +207,19 @@ class H5Embeddings:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def load(self, accessions: Iterable[str]) -> dict[str, np.ndarray]:
-        out: dict[str, np.ndarray] = {}
+    def rows(self, accessions: Iterable[str]) -> Iterator[tuple[str, np.ndarray]]:
         with h5py.File(self.path, "r") as handle:
             for accession in accessions:
                 if accession in handle:
-                    out[accession] = np.asarray(handle[accession][()], dtype=np.float32)
-        return out
+                    yield accession, np.asarray(handle[accession][()], dtype=np.float32)
+
+    def load(self, accessions: Iterable[str]) -> dict[str, np.ndarray]:
+        return dict(self.rows(accessions))
 
 
-EmbeddingSource = Callable[[list[FastaRecord]], Mapping[str, np.ndarray]]
+EmbeddingSource = Callable[
+    [list[FastaRecord]], Mapping[str, np.ndarray] | Iterable[tuple[str, np.ndarray]]
+]
 
 
 # --------------------------------------------------------------------------- download
@@ -437,23 +441,36 @@ def _build_into(
         raise SnapshotError("No reviewed proteins parsed from the FASTA source")
     pid = {r.accession: i for i, r in enumerate(proteins)}
 
-    vectors_by_acc = embeddings(proteins)
+    raw_vectors = embeddings(proteins)
+    ordered_vectors: Iterator[tuple[str, np.ndarray]]
+    if isinstance(raw_vectors, Mapping):
+        ordered_vectors = (
+            (r.accession, raw_vectors[r.accession]) for r in proteins if r.accession in raw_vectors
+        )
+    else:
+        ordered_vectors = iter(raw_vectors)
     vector_rows: dict[str, int] = {}
-    vectors: list[np.ndarray] = []
-    for record in proteins:
-        raw = vectors_by_acc.get(record.accession)
-        if raw is None:
+    work_matrix = out / ".normalized-vectors"
+    shape = (len(proteins), EMBEDDING_DIM)
+    matrix = (
+        np.memmap(work_matrix, mode="w+", dtype=np.float32, shape=shape)
+        if len(proteins) > 65536
+        else np.empty(shape, dtype=np.float32)
+    )
+    for accession, raw in ordered_vectors:
+        if accession not in pid or accession in vector_rows:
             continue
         try:
-            vectors.append(normalize_vectors(raw, EMBEDDING_DIM)[0])
+            matrix[len(vector_rows)] = normalize_vectors(raw, EMBEDDING_DIM)[0]
         except InvalidVectorError:
             report.invalid_vectors += 1
             continue
-        vector_rows[record.accession] = len(vector_rows)
+        vector_rows[accession] = len(vector_rows)
+    del ordered_vectors, raw_vectors
     report.proteins_with_vectors = len(vector_rows)
     if len(vector_rows) < 2:
         raise SnapshotError("Fewer than two proteins have valid embeddings")
-    matrix = np.vstack(vectors).astype(np.float32)
+    matrix = matrix[: len(vector_rows)]
     row_pid = np.asarray([pid[a] for a in vector_rows], dtype=np.int64)
 
     annotations = []
@@ -468,7 +485,12 @@ def _build_into(
             if rec.aspect and Aspect.from_gaf(rec.aspect) != aspect:
                 report.aspect_mismatches += 1
                 continue
-            if cutoff and rec.date and rec.date > cutoff.replace("-", ""):
+            if cutoff and (
+                not rec.date
+                or len(rec.date) != 8
+                or not rec.date.isdigit()
+                or rec.date > cutoff.replace("-", "")
+            ):
                 continue  # research snapshots never contain post-cutoff annotations
             annotations.append((rec, go_id, aspect))
     report.annotations = len(annotations)
@@ -568,6 +590,9 @@ def _build_into(
         stats_rows,
     )
 
+    del matrix, index
+    work_matrix.unlink(missing_ok=True)
+
     _write_duckdb(
         out / "biology.duckdb",
         proteins,
@@ -579,6 +604,13 @@ def _build_into(
         policy,
     )
 
+    from protloom.data.taxonomy import prepare_taxonomy
+
+    taxonomy, taxon_sources, taxon_status = prepare_taxonomy(
+        sources.obo.parent, ontology, {p.taxon_id for p in proteins if p.taxon_id}, cutoff
+    )
+    if taxonomy.available:
+        (out / "taxonomy.json").write_text(taxonomy.model_dump_json(), encoding="utf-8")
     manifest = Manifest(
         snapshot_id=snapshot_id,
         kind=kind,
@@ -586,6 +618,7 @@ def _build_into(
         cutoff=cutoff,
         sources=[
             *sources.records,
+            *taxon_sources,
             SourceRecord(
                 name="go-basic.obo",
                 release=ontology.data_version or None,
@@ -614,9 +647,14 @@ def _build_into(
         build_parameters={
             "method_fingerprint": method.fingerprint(),
             "uniprot_release": sources.uniprot_release,
+            "taxonomy": taxon_status,
         },
     )
     manifest.artifacts = {name: sha256_file(out / name) for name in ARTIFACTS}
+    if taxonomy.available:
+        manifest.artifacts["taxonomy.json"] = sha256_file(out / "taxonomy.json")
+        manifest.counts["constraint_terms"] = len(taxonomy.rules)
+        manifest.counts["mapped_taxa"] = len(taxonomy.lineages)
     manifest.validation = validate_snapshot_dir(out, manifest)
     (out / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     if manifest.validation["status"] != "passed":
@@ -681,12 +719,29 @@ def _write_duckdb(
     sources: SourceFiles,
     policy: str,
 ) -> None:
+    # COPY avoids one SQL execution per annotation. The temporary file lives inside the
+    # staging directory, so an interrupted build leaves the published snapshot untouched.
+    batch = path.with_suffix(".load.csv")
     con = duckdb.connect(str(path))
+
+    def load(table: str, records: Iterable[tuple]) -> None:
+        null_marker = "__PROTLOOM_SQL_NULL__"
+        with batch.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            for record in records:
+                writer.writerow(null_marker if value is None else value for value in record)
+        if batch.stat().st_size:
+            con.execute(
+                f"COPY {table} FROM ? (FORMAT CSV, HEADER FALSE, NULL '__PROTLOOM_SQL_NULL__')",
+                [str(batch.resolve())],
+            )
+
     try:
+        con.execute("BEGIN TRANSACTION")
         con.execute(SCHEMA_SQL)
-        con.executemany(
-            "INSERT INTO proteins VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [
+        load(
+            "proteins",
+            (
                 (
                     i,
                     r.accession,
@@ -703,7 +758,7 @@ def _write_duckdb(
                     vector_rows.get(r.accession),
                 )
                 for i, r in enumerate(proteins)
-            ],
+            ),
         )
         aliases = []
         for i, r in enumerate(proteins):
@@ -711,11 +766,11 @@ def _write_duckdb(
                 aliases.append((r.entry_name.upper(), i, "entry_name"))
             if r.gene:
                 aliases.append((r.gene.upper(), i, "gene_name"))
-        con.executemany("INSERT INTO accession_aliases VALUES (?,?,?)", aliases)
+        load("accession_aliases", aliases)
         pid = {r.accession: i for i, r in enumerate(proteins)}
-        con.executemany(
-            "INSERT INTO annotations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [
+        load(
+            "annotations",
+            (
                 (
                     n,
                     pid[rec.accession],
@@ -737,11 +792,11 @@ def _write_duckdb(
                     is_policy_positive(rec.evidence_code, rec.relation, rec.negated, policy),
                 )
                 for n, (rec, go_id, aspect) in enumerate(annotations)
-            ],
+            ),
         )
-        con.executemany(
-            "INSERT INTO go_terms VALUES (?,?,?,?,?,?)",
-            [
+        load(
+            "go_terms",
+            (
                 (
                     t.id,
                     t.name,
@@ -751,18 +806,20 @@ def _write_duckdb(
                     t.replaced_by[0] if len(t.replaced_by) == 1 else None,
                 )
                 for t in ontology.terms.values()
-            ],
+            ),
         )
-        con.executemany("INSERT INTO go_relationships VALUES (?,?,?)", ontology.edges)
-        con.executemany("INSERT INTO function_statistics VALUES (?,?,?,?,?,?,?,?)", stats_rows)
-        con.executemany(
-            "INSERT INTO dataset_versions VALUES (?,?,?,?,?,?)",
-            [(s.name, s.release, s.url, s.retrieved_at, s.sha256, None) for s in sources.records],
+        load("go_relationships", ontology.edges)
+        load("function_statistics", stats_rows)
+        load(
+            "dataset_versions",
+            ((s.name, s.release, s.url, s.retrieved_at, s.sha256, None) for s in sources.records),
         )
         con.execute(INDEX_SQL)
+        con.commit()
         con.execute("CHECKPOINT")
     finally:
         con.close()
+        batch.unlink(missing_ok=True)
 
 
 def _scalar(con: duckdb.DuckDBPyConnection, sql: str) -> int:
@@ -895,7 +952,7 @@ def main(argv: list[str] | None = None) -> None:
             args.snapshot_id or _snapshot_id(args.kind),
             args.kind,
             sources,
-            lambda recs: h5.load(r.accession for r in recs),
+            lambda recs: h5.rows(r.accession for r in recs),
             encoder,
             method,
             cutoff=args.cutoff,

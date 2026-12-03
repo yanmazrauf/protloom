@@ -8,13 +8,14 @@ type Props = {
   busy: boolean;
   error: string | null;
   enrichmentAvailable: boolean;
+  onPredict?: (generativeEnrichment: boolean) => void;
   onCompare?: (terms: string[], generativeEnrichment: boolean) => void;
 };
 
 export const ENRICHMENT_HELP =
   "Include available experimental functional evidence. May take longer; additional evidence is not guaranteed.";
 
-export function Compare({ comparison, busy, error, enrichmentAvailable, onCompare }: Props) {
+export function Compare({ comparison, busy, error, enrichmentAvailable, onCompare, onPredict }: Props) {
   const [text, setText] = useState("");
   const [enrichment, setEnrichment] = useState(false);
   const terms = text.split(/[\s,;]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
@@ -35,6 +36,7 @@ export function Compare({ comparison, busy, error, enrichmentAvailable, onCompar
             <span id="enrichment-help" className="sr-only">{ENRICHMENT_HELP}</span>
           </label>
         )}
+        {onPredict && <button type="button" disabled={busy || terms.length > 0} onClick={() => onPredict(enrichmentAvailable && enrichment)}>Predict functions</button>}
         <button type="submit" disabled={!onCompare || busy || !terms.length || invalid.length > 0}>
           {busy ? "Recomputing…" : "Recompute"}
         </button>

@@ -1,6 +1,6 @@
 # Agent notes
 
-`PROJECT_SPECIFICATION.md` is the authoritative brief; read it before changing behavior.
+Read `PROTLOOM_MULTI_EVIDENCE_UPDATE.md` (v1.2) for the current implementation scope. `PROJECT_SPECIFICATION.md` provides the base architecture and `PROTLOOM_METHOD_UPDATE.md` describes the method retained by v1.2.
 Guardrails that must survive every change:
 
 - One scientific engine (`src/protloom/engine`) shared by the product and `research/`;

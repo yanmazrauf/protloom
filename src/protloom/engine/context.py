@@ -13,6 +13,7 @@ builder and total budget ``B``; they differ only in how rows are allocated and r
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -39,11 +40,19 @@ class RowPool:
     pool: np.ndarray  # Pool codes (first pool that proposed the pair)
     label: np.ndarray  # Label codes
 
+    memberships: np.ndarray  # bitmask of every source that proposed the pair
+
     def __len__(self) -> int:
         return len(self.rows)
 
     def subset(self, mask: np.ndarray) -> RowPool:
-        return RowPool(self.rows[mask], self.cols[mask], self.pool[mask], self.label[mask])
+        return RowPool(
+            self.rows[mask],
+            self.cols[mask],
+            self.pool[mask],
+            self.label[mask],
+            self.memberships[mask],
+        )
 
 
 @dataclass
@@ -55,6 +64,7 @@ class Selection:
     allocation: dict[str, int]
     pool_rows: dict[str, int]
     shortages: list[str] = field(default_factory=list)
+    diagnostics: dict = field(default_factory=dict)
 
 
 def _row_hash(seed: int, rows: np.ndarray, cols: np.ndarray, salt: str) -> np.ndarray:
@@ -128,20 +138,34 @@ def build_pools(
 
     if not parts:
         empty = np.zeros(0, dtype=np.int64)
-        return RowPool(empty, empty, empty, empty.astype(np.int8))
+        return RowPool(empty, empty, empty, empty.astype(np.int8), empty)
     rows = np.concatenate([p[0] for p in parts])
     cols = np.concatenate([p[1] for p in parts])
     pools = np.concatenate([np.full(len(p[0]), p[2], dtype=np.int64) for p in parts])
     keys = rows * (len(snap.term_ids) + 1) + cols
-    _, first = np.unique(keys, return_index=True)
-    first.sort()
+    _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
+    memberships = np.zeros(len(first), dtype=np.int64)
+    np.bitwise_or.at(memberships, inverse, 1 << pools)
+    original_order = np.argsort(first)
+    memberships = memberships[original_order]
+    first = first[original_order]
     rows, cols, pools = rows[first], cols[first], pools[first]
     labels = pair_labels(
         snap.labels.propagated, snap.labels.negated, snap.term_ids, snap.ontology, rows, cols
     )
     eligible = (labels == Label.POSITIVE) | ((labels == Label.UNLABELED) & annotated[rows])
     eligible &= ~np.isin(rows, state.excluded)
-    return RowPool(rows[eligible], cols[eligible], pools[eligible], labels[eligible])
+    if snap.taxonomy.available:
+        eligible &= np.array(
+            [
+                state.taxon_decision(str(snap.term_ids[c]), snap.row_taxa[int(r)]) != "incompatible"
+                for r, c in zip(rows, cols, strict=True)
+            ],
+            dtype=bool,
+        )
+    return RowPool(
+        rows[eligible], cols[eligible], pools[eligible], labels[eligible], memberships[eligible]
+    )
 
 
 def _ic_jaccard(a: frozenset[str], b: frozenset[str], ic: dict[str, float]) -> float:
@@ -158,42 +182,60 @@ def relevance_components(
     candidates: list[Candidate],
     pool: RowPool,
     category: Category,
+    *,
+    observed_only: bool = False,
 ) -> dict[str, np.ndarray]:
     """S (query similarity), A (visible-knowledge overlap), F (candidate suitability) and
     E (evidence reliability of the label) for every pool row, each in [0, 1]."""
     snap = state.snapshot
-    vectors = snap.vectors.vectors(pool.rows)
+    proteins, protein_index = np.unique(pool.rows, return_inverse=True)
+    vectors = snap.vectors.vectors(proteins) if observed_only else snap.vectors.vectors(pool.rows)
     s = np.clip(vectors @ state.query_vector, 0.0, 1.0)
+    if observed_only:
+        s = s[protein_index]
 
     query_terms = state.knowledge.terms()
     a = np.zeros(len(pool))
     if query_terms:
         ic = {t: float(snap.term_ic[snap.term_col[t]]) for t in query_terms if t in snap.term_col}
         cache: dict[tuple, float] = {}
-        positive = pool.label == Label.POSITIVE
         for i in range(len(pool)):
-            target = int(pool.cols[i]) if positive[i] else None
+            target = int(pool.cols[i])
             key = (int(pool.rows[i]), target)
             if key not in cache:
                 vis = state.reference_visible(int(pool.rows[i]), target, aspect, category)
                 for t in vis.terms() - ic.keys():
                     if t in snap.term_col:
                         ic[t] = float(snap.term_ic[snap.term_col[t]])
-                cache[key] = _ic_jaccard(vis.terms(), query_terms, ic)
+                cache[key] = (
+                    np.nan
+                    if observed_only and not vis.terms()
+                    else _ic_jaccard(vis.terms(), query_terms, ic)
+                )
             a[i] = cache[key]
 
     rank = {c.col: c.rank for c in candidates}
     n_cand = max(len(candidates), 1)
     rank_score = np.asarray([1.0 - (rank[int(c)] - 1) / n_cand for c in pool.cols])
     unique_cols, inverse = np.unique(pool.cols, return_inverse=True)
-    sums, _, available = state.prototype_view(unique_cols)
-    dots = np.einsum("ij,ij->i", vectors.astype(np.float64), sums[inverse])
+    sums, support, available = state.prototype_view(unique_cols)
+    if observed_only:
+        dots = (vectors.astype(np.float64) @ sums.T)[protein_index, inverse]
+    else:
+        dots = np.einsum("ij,ij->i", vectors.astype(np.float64), sums[inverse])
     norms2 = np.einsum("ij,ij->i", sums, sums)[inverse]
     own = (pool.label == Label.POSITIVE).astype(np.float64)  # remove the row's own vector
     loo_norm = np.sqrt(np.maximum(norms2 - 2 * own * dots + own, 1e-12))
     proto_cos = np.where(available[inverse], (dots - own) / loo_norm, 0.0)
     f = 0.5 * np.clip(proto_cos, 0.0, 1.0) + 0.5 * rank_score
 
+    if observed_only:
+        f = np.where(
+            available[inverse]
+            & (support[inverse] - own >= state.method.candidates.min_prototype_support),
+            f,
+            rank_score,
+        )
     e = np.where(pool.label == Label.POSITIVE, 1.0, 0.5)
     return {"S": s, "A": a, "F": f, "E": e}
 
@@ -251,6 +293,143 @@ def policy_weights(
     return raw, relevance
 
 
+def _percentiles(values: np.ndarray) -> np.ndarray:
+    """Midrank percentiles with zero for a tied universe."""
+    unique, inverse, counts = np.unique(values, return_inverse=True, return_counts=True)
+    if len(unique) <= 1:
+        return np.zeros(len(values))
+    midranks = counts.cumsum() - (counts + 1) / 2
+    return (midranks[inverse] - midranks[0]) / (midranks[-1] - midranks[0])
+
+
+def _greedy_selection(
+    state: RequestState,
+    candidates: list[Candidate],
+    pool: RowPool,
+    relevance: np.ndarray,
+    weights: dict[Pool, float],
+    budget: int,
+    strength: float,
+    seed: int,
+) -> Selection:
+    start = time.perf_counter()
+    cfg = state.method.context
+    # Stable canonical pair order makes argmax ties independent of pool construction.
+    order = np.lexsort((pool.cols, pool.rows))
+    pool, relevance = pool.subset(order), relevance[order]
+    availability = {p: int(np.count_nonzero(pool.memberships & (1 << p))) for p in Pool}
+    quotas = largest_remainder({p: w for p, w in weights.items() if availability[p]}, budget)
+    remaining = np.array([quotas.get(p, 0) for p in Pool])
+    debits = np.zeros(len(Pool), dtype=int)
+    proteins, protein = np.unique(pool.rows, return_inverse=True)
+    vectors = state.snapshot.vectors.vectors(proteins)
+    sample = np.random.default_rng(seed).choice(
+        len(proteins), min(len(proteins), 256), replace=False
+    )
+    rho = 0.0
+    if len(sample) >= 2:
+        gram = vectors[sample] @ vectors[sample].T
+        np.fill_diagonal(gram, 0)
+        rho = float(np.clip(gram.max(axis=1), 0, 1).mean())
+    adaptive = cfg.objective in {"coverage", "adaptive_redundancy"}
+    penalty = cfg.lambda_max * (rho if adaptive else 1)
+    bonus = cfg.mu_max if cfg.objective in {"coverage", "fixed_coverage"} else 0.0
+    if adaptive:
+        bonus *= 1 - strength / 2
+
+    cols = np.array([c.col for c in candidates], dtype=int)
+    term_by_col = {col: i for i, col in enumerate(cols)}
+    term = np.array([term_by_col[col] for col in pool.cols], dtype=int)
+    positive = (pool.label == Label.POSITIVE).astype(int)
+    stratum = 2 * term + positive
+    support = state.eligible_positive_counts(cols)
+    rarity = _percentiles(1 / np.sqrt(np.maximum(support, 1)))
+    priority = (_percentiles(np.array([c.fused for c in candidates])) + rarity) / 2
+    stratum_used = np.zeros(2 * len(cols), dtype=int)
+    term_used = np.zeros(len(cols), dtype=int)
+    term_cap = max(4, math.ceil(2 * budget / max(len(cols), 1)))
+    _, seq_group = np.unique(state.snapshot.row_sequence_hash[pool.rows], return_inverse=True)
+    seq_used = np.zeros(len(np.unique(seq_group)), dtype=int)
+    n_pos = round(budget / (1 + cfg.negative_ratio))
+    class_left = np.array([budget - n_pos, n_pos])
+    available = np.ones(len(pool), dtype=bool)
+    redundancy = np.zeros(len(proteins))
+    visited = set()
+    selected: list[int] = []
+    assigned: list[int] = []
+    prior_similarity: list[float] = []
+    for _ in range(budget):
+        feasible = (
+            available & (seq_used[seq_group] < cfg.per_protein_cap) & (term_used[term] < term_cap)
+        )
+        balanced = feasible & (class_left[positive] > 0)
+        if not balanced.any():
+            break
+        # Prefer the underrepresented class as caps on a shared protein can bind.
+        if selected:
+            need = np.argmax(class_left / np.maximum([budget - n_pos, n_pos], 1))
+            preferred = balanced & (positive == need)
+            if preferred.any():
+                balanced = preferred
+        open_sources = sum(1 << p for p in Pool if remaining[p] > 0)
+        within_quota = balanced & ((pool.memberships & open_sources) != 0)
+        feasible = within_quota if within_quota.any() else balanced
+        objective = (
+            relevance
+            - penalty * redundancy[protein]
+            + bonus * priority[term] / (1 + stratum_used[stratum])
+        )
+        i = int(np.argmax(np.where(feasible, objective, -np.inf)))
+        bucket = max(
+            (p for p in Pool if pool.memberships[i] & (1 << p)), key=lambda p: (remaining[p], -p)
+        )
+        selected.append(i)
+        assigned.append(bucket)
+        debits[bucket] += 1
+        remaining[bucket] -= 1
+        class_left[positive[i]] -= 1
+        seq_used[seq_group[i]] += 1
+        term_used[term[i]] += 1
+        stratum_used[stratum[i]] += 1
+        available[i] = False
+        pr = protein[i]
+        prior_similarity.append(float(redundancy[pr]))
+        if pr not in visited:
+            redundancy = np.maximum(redundancy, np.clip(vectors @ vectors[pr], 0, 1))
+            redundancy[pr] = 1.0
+            visited.add(pr)
+    chosen = np.array(selected, dtype=int)
+    return Selection(
+        rows=pool.rows[chosen],
+        cols=pool.cols[chosen],
+        y=positive[chosen],
+        pool=np.array(assigned, dtype=int),
+        allocation={p.name.lower(): int(n) for p, n in quotas.items()},
+        pool_rows={p.name.lower(): n for p, n in availability.items()},
+        shortages=[
+            f"{p.name.lower()} quota short by {remaining[p]}" for p in Pool if remaining[p] > 0
+        ],
+        diagnostics={
+            "objective": cfg.objective,
+            "pool_size": len(pool),
+            "unique_proteins": len(visited),
+            "source_debits": {p.name.lower(): int(debits[p]) for p in Pool},
+            "redundancy_sample": len(sample),
+            "rho": rho,
+            "lambda": penalty,
+            "mu": bonus,
+            "seed": seed,
+            "neighbor_missing": not bool((state.query_neighbors.rows >= 0).any()),
+            "covered_candidates": int(np.count_nonzero(term_used)),
+            "uncovered_eligible_strata": len(np.unique(stratum))
+            - int(np.count_nonzero(stratum_used)),
+            "max_rows_per_sequence": int(seq_used.max(initial=0)),
+            "mean_redundancy": float(np.mean(prior_similarity)) if prior_similarity else 0.0,
+            "selection_ms": round((time.perf_counter() - start) * 1000, 3),
+        },
+    )
+
+
 def select_context(
     state: RequestState,
     aspect: Aspect,
@@ -279,19 +458,36 @@ def select_context(
         pool = pool.subset(keep)
     if policy == SelectionPolicy.NEAREST:
         pool = pool.subset(pool.pool == Pool.SEQUENCE)
-    annotation_usable = bool(state.knowledge.terms()) and bool((pool.pool == Pool.ANNOTATION).any())
-    pool_weights, rel_weights = policy_weights(
-        policy, k, s, annotation_usable, cfg.min_function_share, cfg.evidence_weight
+    greedy = cfg.objective != "legacy" and policy == SelectionPolicy.ADAPTIVE
+    annotation_rows = (
+        (pool.memberships & (1 << Pool.ANNOTATION)) if greedy else pool.pool == Pool.ANNOTATION
     )
-    comps = relevance_components(state, aspect, candidates, pool, category)
+    annotation_usable = bool(state.knowledge.terms()) and bool(annotation_rows.any())
+    pool_weights, rel_weights = policy_weights(
+        SelectionPolicy.FUNCTION_CONDITIONED
+        if greedy and cfg.objective == "fixed_coverage"
+        else policy,
+        k,
+        s,
+        annotation_usable,
+        cfg.min_function_share,
+        cfg.evidence_weight,
+    )
+    comps = relevance_components(state, aspect, candidates, pool, category, observed_only=greedy)
     score = np.zeros(len(pool))
+    available_weight = np.zeros(len(pool))
     for key, weight in rel_weights.items():
-        score += weight * comps[key]
+        score += weight * np.nan_to_num(comps[key])
+        available_weight += weight * np.isfinite(comps[key])
+    if greedy:
+        score /= np.maximum(available_weight, 1e-12)
     if structure_weight > 0:
         structural = state.structure_scores()
         t_score = np.asarray([structural.get(int(r), np.nan) for r in pool.rows])
         has = np.isfinite(t_score)
         score[has] = (1 - structure_weight) * score[has] + structure_weight * t_score[has]
+    if greedy:
+        return _greedy_selection(state, candidates, pool, score, pool_weights, budget, s, seed)
     tiebreak = _row_hash(seed, pool.rows, pool.cols, "tie")
     if policy == SelectionPolicy.FIXED:
         score = tiebreak  # seeded random order: no relevance ranking
@@ -372,6 +568,6 @@ def visible_for(
 ) -> list[VisibleKnowledge]:
     """Visible knowledge for selected reference rows (target hidden for positives)."""
     return [
-        state.reference_visible(int(r), int(c) if p else None, aspect, category)
-        for r, c, p in zip(rows, cols, positive, strict=True)
+        state.reference_visible(int(r), int(c), aspect, category)
+        for r, c in zip(rows, cols, strict=True)
     ]
