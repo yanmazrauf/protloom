@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProtLoom · User guide</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; font: 1rem/1.6 system-ui; }
+  header { display: flex; gap: .9rem; align-items: center; }
+  h1 { margin: 0; font-size: 2rem; }
+  h2 { margin: 1.75rem 0 .35rem; font-size: 1.15rem; }
+  li { margin-bottom: .5rem; }
+</style>
+<main>
+  <header><img src="/icon.png" width="48" height="48" alt=""><h1>ProtLoom</h1></header>
+  <p>Look up experimentally annotated protein functions and rank additional Gene Ontology
+    terms with a TabICL model conditioned on each protein’s available evidence.</p>
+  <h2>Use ProtLoom in Claude</h2>
+  <p>Open a Claude conversation with the ProtLoom connector enabled. The service works with
+    reviewed UniProt accessions or protein names. It uses a versioned Swiss-Prot reference
+    and precomputed protein embeddings.</p>
+  <ol>
+    <li>“Find reviewed yeast actin proteins with ProtLoom and give me their UniProt accessions.”</li>
+    <li>“Show the known Gene Ontology annotations and evidence for P60010.”</li>
+    <li>“Predict five cellular component terms for A0A0C5B5G6 using ProtLoom.”</li>
+  </ol>
+  <p>Open a prediction’s evidence details to inspect its support. To compare two analyses,
+    add a GO term as a hypothesis. The result keeps your hypothesis separate from
+    recorded annotations and reports how the rankings changed.</p>
+  <h2>Limits and troubleshooting</h2>
+  <p>The service shares 12 model runs per UTC day across users. A comparison uses up to two
+    model runs. If the quota is exhausted, try again after 00:00 UTC. You can still search
+    for proteins and inspect their known annotations. If a protein name matches several
+    records, select its UniProt accession before running a prediction.</p>
+  <p>Prediction scores are rankings for research. Confirm protein functions against published
+    or experimental evidence before relying on them.</p>
+  <p>Reference data are provided by <a href="https://www.uniprot.org/">UniProt</a> and the
+    <a href="https://geneontology.org/">Gene Ontology Consortium</a>.</p>
+  <p><a href="/privacy">Privacy notice</a></p>
+</main>
+</html>

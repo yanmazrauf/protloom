@@ -30,6 +30,9 @@ embeddings and share a global quota of 12 model runs per UTC day. A comparison
 uses two model runs. See the [operations runbook](docs/runbook.md#public-access)
 for the client configuration and quotas.
 
+See the [Claude Desktop listing materials](docs/claude-directory.md) for the
+directory submission.
+
 ## Layout
 
 ```text

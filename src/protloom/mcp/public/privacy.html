@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProtLoom · Privacy notice</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 44rem; margin: 3rem auto; padding: 0 1.25rem; font: 1rem/1.6 system-ui; }
+  h2 { margin: 1.75rem 0 .35rem; font-size: 1.15rem; }
+</style>
+<main>
+  <p><a href="/guide">ProtLoom user guide</a></p>
+  <h1>Privacy notice</h1>
+  <p>This notice covers the public ProtLoom MCP endpoint hosted on Modal.</p>
+  <h2>Information processed</h2>
+  <p>ProtLoom receives the tool arguments that your MCP client sends. These may include a
+    protein or gene name, a UniProt accession, an organism, selected Gene Ontology aspects,
+    and GO terms you provide as assumptions. Public mode accepts reference queries and
+    rejects raw protein sequences. Use public reference identifiers and avoid sending
+    personal or confidential information through the tool.</p>
+  <h2>How the data are used</h2>
+  <p>ProtLoom uses these inputs to look up public reference data, compute a requested prediction,
+    and return the result to your MCP client. Modal runs the service and the model. Public
+    requests use a versioned reference snapshot and do not contact live biological data
+    providers.</p>
+  <h2>Storage and retention</h2>
+  <p>ProtLoom does not maintain user accounts or a history of protein queries. Its prediction
+    logs record request IDs, snapshot versions, statuses and timings. The shared quota records
+    UTC dates and occupied slots. Modal operates the runtime, and its own retention and
+    privacy practices apply. The quota keys expire after seven days of inactivity under
+    Modal’s Dict policy. Your MCP host may also retain conversation content and tool
+    results under its own privacy policy.</p>
+  <p><a href="https://modal.com/legal/privacy-policy">Modal privacy policy</a> ·
+    <a href="https://www.anthropic.com/legal/privacy">Anthropic privacy policy</a></p>
+</main>
+</html>

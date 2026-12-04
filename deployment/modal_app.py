@@ -55,6 +55,9 @@ if os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1":
 endpoint_image = endpoint_image.add_local_python_source("protloom").add_local_file(
     UI_HTML, "/root/protloom/mcp/static/analysis.html"
 )
+endpoint_image = endpoint_image.add_local_dir(
+    REPO / "src" / "protloom" / "mcp" / "public", "/root/protloom/mcp/public"
+)
 worker_image = _base.uv_sync(
     str(REPO), frozen=True, extras=["model"], extra_options="--no-default-groups"
 ).add_local_python_source("protloom")

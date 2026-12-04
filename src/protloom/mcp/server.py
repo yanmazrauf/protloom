@@ -20,7 +20,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from protloom.config import Environment, MethodConfig, RuntimeSettings
@@ -32,6 +32,7 @@ from protloom.service import PredictionBackend, ProtLoomService, SnapshotRegistr
 log = logging.getLogger(__name__)
 
 UI_HTML = Path(__file__).parent / "static" / "analysis.html"
+PUBLIC_DOCS = Path(__file__).parent / "public"
 
 INSTRUCTIONS = (
     "ProtLoom ranks plausible additional Gene Ontology functions for a protein using a frozen "
@@ -89,6 +90,20 @@ def create_server(service: ProtLoomService, settings: RuntimeSettings) -> FastMC
     async def readyz(_: Request) -> JSONResponse:
         state = service.readiness()
         return JSONResponse(state, status_code=200 if state["snapshot_ready"] else 503)
+
+    if settings.public_serving:
+
+        @mcp.custom_route("/guide", methods=["GET"])
+        async def guide(_: Request) -> FileResponse:
+            return FileResponse(PUBLIC_DOCS / "guide.html")
+
+        @mcp.custom_route("/privacy", methods=["GET"])
+        async def privacy(_: Request) -> FileResponse:
+            return FileResponse(PUBLIC_DOCS / "privacy.html")
+
+        @mcp.custom_route("/icon.png", methods=["GET"])
+        async def icon(_: Request) -> FileResponse:
+            return FileResponse(PUBLIC_DOCS / "icon.png")
 
     return mcp
 

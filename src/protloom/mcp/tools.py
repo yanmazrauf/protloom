@@ -146,6 +146,7 @@ def _result(result: AnalysisResult | ComparisonResult, text: str | None = None) 
 def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
     @mcp.tool(
         name="search_proteins",
+        title="Search reviewed proteins",
         description="Resolve a protein or gene name (optionally with organism) to reviewed "
         "UniProtKB accessions. Use before analysis when the name is ambiguous. Fast, CPU only; "
         "no prediction.",
@@ -177,6 +178,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
 
     @mcp.tool(
         name="analyze_protein",
+        title="View known protein annotations",
         description="Show a protein's identity and its known GO annotations with evidence and "
         "provenance, kept separate from predictions. Identify by exactly one of accession, "
         "name (+organism) or sequence. CPU only; does not run the prediction model.",
@@ -196,6 +198,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
 
     @mcp.tool(
         name="predict_functions",
+        title="Predict protein functions",
         description="Rank candidate new GO functions (MF/BP/CC) for a protein with ProtLoom's "
         "knowledge-adaptive tabular in-context model, returning model scores with observed "
         "supporting evidence. Optional GO IDs are treated as user assumptions for this "
@@ -230,6 +233,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
 
     @mcp.tool(
         name="compare_predictions",
+        title="Compare protein function predictions",
         description="Recompute predictions after adding assumed GO terms and compare with the "
         "baseline using the same protein, snapshot and settings. Runs the model twice; use "
         "only when the user explicitly asks how added knowledge changes the ranking.",

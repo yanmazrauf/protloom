@@ -320,11 +320,19 @@ def test_streamable_http_access(reference_root, public):
         if public:
             oversized = httpx.post(f"{base}/mcp", content=b"x" * (16 * 1024 + 1))
             assert oversized.status_code == 413
+            assert "ProtLoom" in httpx.get(f"{base}/guide").text
+            assert "Privacy notice" in httpx.get(f"{base}/privacy").text
+            assert httpx.get(f"{base}/icon.png").headers["content-type"] == "image/png"
 
         async def scenario():
             transport = StreamableHttpTransport(f"{base}/mcp", auth=None if public else TOKEN)
             async with Client(transport) as client:
-                assert len(await client.list_tools()) == 4
+                tools = await client.list_tools()
+                assert len(tools) == 4
+                assert all(
+                    tool.title and tool.annotations and tool.annotations.read_only_hint
+                    for tool in tools
+                )
                 result = await client.call_tool("analyze_protein", {"accession": "X0S030"})
                 assert result.structured_content["protein"]["accession"] == "X0S030"
                 assert json.dumps(result.structured_content)
