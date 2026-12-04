@@ -42,6 +42,9 @@ INSTRUCTIONS = (
     "prediction describes molecular activity, a biological process, or cellular location. "
     "Use term names first and keep identifiers and scores for details. Attribute any "
     "outside biological context separately and explain model support only from the tool evidence. "
+    "A prediction response already includes the protein's known database annotations and their "
+    "evidence. Use one predict_functions call when the user asks for both; use analyze_protein "
+    "for a standalone request for known annotations. "
     "Scores are research rankings, not probabilities or experimental evidence. Resolve "
     "ambiguous names with search_proteins first; run compare_predictions only on request."
 )

@@ -262,9 +262,10 @@ def test_mcp_tools_resource_and_structured_results(reference_root):
             )
             payload = result.structured_content
             assert payload["status"] == "ok" and payload["schema_version"] == "1.1"
+            assert payload["known_annotations"]
             assert payload["predictions"][0]["predictions"]
             text = result.content[0].text
-            assert "model scores" in text and "DEMO DATA" in text
+            assert "Known annotations" in text and "model scores" in text and "DEMO DATA" in text
             bad = await client.call_tool(
                 "analyze_protein", {"accession": "nope"}, raise_on_error=False
             )

@@ -211,7 +211,8 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
         title="Predict protein functions",
         description="Rank candidate new GO functions (MF/BP/CC) for a protein with ProtLoom's "
         "knowledge-adaptive tabular in-context model, returning model scores with observed "
-        "supporting evidence. Optional GO IDs are treated as user assumptions for this "
+        "supporting evidence. The response also includes the protein's known annotations "
+        "and their evidence. Optional GO IDs are treated as user assumptions for this "
         "analysis only. Uses metered GPU/CPU compute (typically tens of seconds); rate "
         "limited. Scores are research rankings, not probabilities or experimental evidence.",
         annotations=_READ_ONLY,
