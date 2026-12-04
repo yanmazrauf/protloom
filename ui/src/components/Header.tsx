@@ -2,7 +2,6 @@ import type { Analysis } from "../schema";
 
 export function Header({ analysis }: { analysis: Analysis }) {
   const p = analysis.protein;
-  const v = analysis.versions;
   return (
     <header className="header">
       <div>
@@ -14,11 +13,6 @@ export function Header({ analysis }: { analysis: Analysis }) {
           {[p?.organism, p?.length ? `${p.length} aa` : null].filter(Boolean).join(" · ")}
         </p>
       </div>
-      {v && (
-        <p className="muted small" aria-label="Reference snapshot">
-          Snapshot {v.snapshot_cutoff ?? v.snapshot_id}
-        </p>
-      )}
     </header>
   );
 }

@@ -18,8 +18,9 @@ async function open(page: Page, theme: "light" | "dark" = "light") {
 test("renders the analysis and switches aspects locally", async ({ page }) => {
   const view = await open(page);
   await expect(view.getByRole("note")).toContainText("synthetic fixture");
-  await view.getByRole("tab", { name: "BP" }).click();
-  await expect(view.getByRole("tab", { name: "BP" })).toHaveAttribute("aria-selected", "true");
+  await view.getByRole("tab", { name: "Biological process" }).click();
+  await expect(view.getByRole("tab", { name: "Biological process" })).toHaveAttribute("aria-selected", "true");
+  await view.getByText(/all ranked terms and evidence/i).click();
   const table = view.getByRole("table", { name: /Predicted GO terms for BP/ });
   const term = table.getByRole("row").nth(1).getByRole("button");
   await term.click();
@@ -42,6 +43,7 @@ test("fits a narrow viewport without horizontal overflow", async ({ page }) => {
 
 test("runs one prediction only after an explicit click", async ({ page }) => {
   const view = await open(page);
+  await view.getByText(/compare with an added hypothesis/i).click();
   await view.getByRole("checkbox", { name: /generative enrichment/i }).check();
   expect(await page.evaluate(() => window.__calls.length)).toBe(0);
   await view.getByRole("button", { name: "Predict functions" }).click();
@@ -52,6 +54,7 @@ test("runs one prediction only after an explicit click", async ({ page }) => {
 
 test("runs an explicit comparison through the host bridge", async ({ page }) => {
   const view = await open(page);
+  await view.getByText(/compare with an added hypothesis/i).click();
   await view.getByLabel("Assume additional GO terms").fill("GO:9910003");
   await view.getByRole("button", { name: "Recompute" }).click();
   await expect(view.getByRole("table", { name: /Changes after adding assumptions/ })).toBeVisible();

@@ -26,6 +26,11 @@ from protloom.schemas import (
 from protloom.service import ProtLoomService
 
 UI_URI = "ui://protloom/analysis.html"
+_ASPECT_LABELS = {
+    Aspect.MF: "Possible molecular activities",
+    Aspect.BP: "Possible roles in biological processes",
+    Aspect.CC: "Possible cellular locations",
+}
 _READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
@@ -102,10 +107,15 @@ def summarize(result: AnalysisResult) -> str:
         lines.append(f"Rejected assumption {rejected}")
     for aspect in result.predictions:
         if aspect.outcome != AspectOutcome.PREDICTED:
-            lines.append(f"{aspect.aspect.value}: {aspect.outcome.value}. {aspect.message or ''}")
+            lines.append(
+                f"{_ASPECT_LABELS[aspect.aspect]}: {aspect.outcome.value}. {aspect.message or ''}"
+            )
             continue
-        top = "; ".join(f"{p.go_id} {p.name} ({p.score:.2f})" for p in aspect.predictions[:5])
-        lines.append(f"{aspect.aspect.value} predicted (model scores, not probabilities): {top}")
+        lines.append(f"{_ASPECT_LABELS[aspect.aspect]} (model scores, not probabilities):")
+        lines.extend(
+            f"- {p.name} ({p.go_id}, {p.score:.2f}{', propagated' if p.propagated else ''})"
+            for p in aspect.predictions[:5]
+        )
     if result.predictions or result.evidence.requested_mode != "standard":
         ev = result.evidence
         line = f"Mode: {ev.effective_mode}"

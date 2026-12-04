@@ -5,6 +5,11 @@ import { z } from "zod";
 export const SCHEMA_VERSION = "1.1";
 
 const aspect = z.enum(["MF", "BP", "CC"]);
+export const ASPECT_NAMES = {
+  MF: "Molecular function",
+  BP: "Biological process",
+  CC: "Cellular location",
+} as const;
 const status = z.enum([
   "ok",
   "invalid_input",

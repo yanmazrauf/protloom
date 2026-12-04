@@ -37,13 +37,14 @@ export function View(props: ViewProps) {
           ))}
         </ul>
       )}
-      {analysis.protein && analysis.status !== "ambiguous_identity" && <KnownAnnotations analysis={analysis} />}
       <Predictions analysis={analysis} />
+      {analysis.protein && analysis.status !== "ambiguous_identity" && <KnownAnnotations analysis={analysis} />}
       {analysis.status === "ok" && analysis.protein && (
         <Compare
           comparison={props.comparison}
           busy={props.comparing}
           error={props.compareError}
+          hasPredictions={analysis.predictions.length > 0}
           enrichmentAvailable={analysis.evidence.generative_capability}
           onCompare={props.onCompare}
           onPredict={props.onPredict}

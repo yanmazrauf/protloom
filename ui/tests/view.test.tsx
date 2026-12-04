@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import analysisFixture from "./fixtures/analysis.demo.json";
 import comparisonFixture from "./fixtures/comparison.demo.json";
-import { parsePayload, type Analysis, type Comparison } from "../src/schema";
+import { ASPECT_NAMES, parsePayload, type Analysis, type Comparison } from "../src/schema";
 import { analysisMetadata, analysisToTsv, exportFilename } from "../src/exportTable";
 import { View } from "../src/View";
 
@@ -55,9 +55,12 @@ describe("analysis view", () => {
   it("switches aspects, filters, sorts and expands evidence without host calls", () => {
     const props = renderView();
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["MF", "BP", "CC"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(Object.values(ASPECT_NAMES));
+    expect(screen.getByRole("heading", { name: /what might this protein do/i })).toBeTruthy();
     fireEvent.click(tabs[1]);
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("heading", { name: /which processes/i })).toBeTruthy();
+    fireEvent.click(screen.getByText(/all ranked terms and evidence/i));
     const table = screen.getByRole("table", { name: /predicted go terms for BP/i });
     const first = within(table).getAllByRole("row")[1];
     const termButton = within(first).getByRole("button");
@@ -76,6 +79,7 @@ describe("analysis view", () => {
 
   it("validates assumption input and triggers an explicit recompute", () => {
     const props = renderView();
+    fireEvent.click(screen.getByText(/compare with an added hypothesis/i));
     const input = screen.getByLabelText(/assume additional go terms/i);
     fireEvent.change(input, { target: { value: "GO:123" } });
     expect(screen.getByText(/Not GO identifiers/)).toBeTruthy();
@@ -104,6 +108,16 @@ describe("analysis view", () => {
     expect(screen.getByText(/Context has 2 positive rows/)).toBeTruthy();
   });
 
+  it("explains single-category location predictions before showing scores and codes", () => {
+    const data = analysis();
+    data.predictions = data.predictions.filter((group) => group.aspect === "CC");
+    renderView({ analysis: data });
+    expect(screen.getByRole("heading", { name: /where might this protein be found/i })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    const details = screen.getByText(/all ranked terms and evidence/i).closest("details");
+    expect(details?.open).toBe(false);
+  });
+
   it("exports the displayed analysis as TSV with provenance and snapshot", () => {
     const props = renderView();
     fireEvent.click(screen.getByRole("button", { name: /export tsv/i }));
@@ -120,6 +134,7 @@ describe("analysis view", () => {
 describe("optional generative enrichment", () => {
   it("shows the toggle only when the deployment enables it and never runs on toggle alone", () => {
     const props = renderView();
+    fireEvent.click(screen.getByText(/compare with an added hypothesis/i));
     const toggle = screen.getByRole("checkbox", { name: /generative enrichment/i });
     fireEvent.click(toggle);
     expect(props.onCompare).not.toHaveBeenCalled();
@@ -131,6 +146,7 @@ describe("optional generative enrichment", () => {
     const noCapability = analysis();
     noCapability.evidence = { ...noCapability.evidence, generative_capability: false };
     renderView({ analysis: noCapability });
+    fireEvent.click(screen.getByText(/compare with an added hypothesis/i));
     expect(screen.queryByRole("checkbox", { name: /generative enrichment/i })).toBeNull();
   });
 
@@ -152,7 +168,8 @@ describe("optional generative enrichment", () => {
     const data = analysis();
     const group = data.predictions.find((g) => g.predictions.some((p) => p.evidence.additional.length))!;
     renderView({ analysis: data });
-    fireEvent.click(screen.getByRole("tab", { name: group.aspect }));
+    fireEvent.click(screen.getByRole("tab", { name: ASPECT_NAMES[group.aspect] }));
+    fireEvent.click(screen.getByText(/all ranked terms and evidence/i));
     const target = group.predictions.find((p) => p.evidence.additional.length)!;
     fireEvent.click(screen.getByRole("button", { name: target.name }));
     expect(screen.getByText("Experimental evidence")).toBeTruthy();

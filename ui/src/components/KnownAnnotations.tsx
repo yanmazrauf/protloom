@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Analysis, Aspect } from "../schema";
+import { ASPECT_NAMES } from "../schema";
 
 const ASPECTS: Aspect[] = ["MF", "BP", "CC"];
 
@@ -30,6 +31,16 @@ export function KnownAnnotations({ analysis }: { analysis: Analysis }) {
         {" — "}
         {sourceText}
       </p>
+      <dl className="known-highlights">
+        {ASPECTS.map((aspect) => {
+          const recorded = known.filter((a) => a.aspect === aspect && a.origin === "asserted" && !a.negated);
+          const ordered = [...recorded].sort((a, b) => Number(b.used_as_knowledge) - Number(a.used_as_knowledge));
+          const names = [...new Set(ordered.map((a) => a.name))].slice(0, 2);
+          return names.length ? (
+            <div key={aspect}><dt>{ASPECT_NAMES[aspect]}</dt><dd>{names.join("; ")}</dd></div>
+          ) : null;
+        })}
+      </dl>
       {analysis.assumptions.length > 0 && (
         <p className="small">
           <span className="tag assumption">User assumptions</span>{" "}

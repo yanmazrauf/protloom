@@ -38,6 +38,10 @@ INSTRUCTIONS = (
     "ProtLoom ranks plausible additional Gene Ontology functions for a protein using a frozen "
     "tabular foundation model conditioned on reference proteins selected for the protein's "
     "visible knowledge. Known database annotations are shown separately from predictions. "
+    "Lead with the answer to the user's question in everyday language. Explain whether the "
+    "prediction describes molecular activity, a biological process, or cellular location. "
+    "Use term names first and keep identifiers and scores for details. Attribute any "
+    "outside biological context separately and explain model support only from the tool evidence. "
     "Scores are research rankings, not probabilities or experimental evidence. Resolve "
     "ambiguous names with search_proteins first; run compare_predictions only on request."
 )
