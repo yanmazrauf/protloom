@@ -17,6 +17,7 @@ from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import ProviderUnavailableError, UniProtClient
 from protloom.schemas import ProteinQuery, Status
 from protloom.service import (
+    PredictionResponse,
     ProtLoomService,
     SnapshotRegistry,
     align_changes,
@@ -281,9 +282,13 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def test_streamable_http_with_access_token(reference_root):
+@pytest.mark.parametrize("public", [False, True])
+def test_streamable_http_access(reference_root, public):
     settings = RuntimeSettings(
-        reference_root=reference_root, live_providers=False, access_token=TOKEN
+        reference_root=reference_root,
+        live_providers=False,
+        access_token=TOKEN,
+        public_serving=public,
     )
     app = create_app(settings)
     port = _free_port()
@@ -311,10 +316,13 @@ def test_streamable_http_with_access_token(reference_root):
         denied = httpx.post(
             f"{base}/mcp", json=init, headers={"Accept": "application/json, text/event-stream"}
         )
-        assert denied.status_code == 401
+        assert denied.status_code == (200 if public else 401)
+        if public:
+            oversized = httpx.post(f"{base}/mcp", content=b"x" * (16 * 1024 + 1))
+            assert oversized.status_code == 413
 
         async def scenario():
-            transport = StreamableHttpTransport(f"{base}/mcp", auth=TOKEN)
+            transport = StreamableHttpTransport(f"{base}/mcp", auth=None if public else TOKEN)
             async with Client(transport) as client:
                 assert len(await client.list_tools()) == 4
                 result = await client.call_tool("analyze_protein", {"accession": "X0S030"})
@@ -325,6 +333,35 @@ def test_streamable_http_with_access_token(reference_root):
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_public_prediction_requires_quota_and_rejects_raw_sequence(reference_root):
+    settings = RuntimeSettings(
+        reference_root=reference_root, public_serving=True, prediction_enabled=True
+    )
+    with pytest.raises(RuntimeError, match="shared quota"):
+        create_app(settings)
+
+    calls = []
+    slots = iter([True, False])
+
+    def backend(request):
+        calls.append(request)
+        return PredictionResponse(status=Status.OK)
+
+    service = ProtLoomService(
+        settings,
+        MethodConfig(),
+        SnapshotRegistry(reference_root),
+        backend,
+        reserve_prediction=lambda: next(slots),
+    )
+    assert service.predict(ProteinQuery(sequence="MKVLAAGG")).status == Status.UNSUPPORTED_SEQUENCE
+    assert service.predict(ProteinQuery(accession="X0S030")).status == Status.OK
+    assert calls[0].reference_embedding_only
+    assert service.predict(ProteinQuery(accession="X0S030")).status == Status.CAPACITY_EXHAUSTED
+    assert service.predict(ProteinQuery(accession="X0S030")).status == Status.CAPACITY_EXHAUSTED
+    assert len(calls) == 1
 
 
 # ------------------------------------------------------------------ optional evidence mode

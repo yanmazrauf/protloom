@@ -1,4 +1,4 @@
-"""Verify the private Modal MCP endpoint using one prediction on a reference accession."""
+"""Verify the Modal MCP endpoint using one prediction on a reference accession."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ INIT = {
 }
 
 
-async def verify(endpoint: str, token: str, accession: str, snapshot: str) -> None:
+async def verify(endpoint: str, token: str | None, accession: str, snapshot: str) -> None:
     parsed = urlsplit(endpoint)
     if (
         parsed.scheme != "https"
@@ -37,12 +37,13 @@ async def verify(endpoint: str, token: str, accession: str, snapshot: str) -> No
         or parsed.fragment
     ):
         raise ValueError("Expected an HTTPS modal.run URL ending in /mcp")
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as anonymous:
-        denial = await anonymous.post(
-            endpoint, json=INIT, headers={"Accept": "application/json, text/event-stream"}
-        )
-    if denial.status_code not in {401, 403}:
-        raise RuntimeError(f"Expected access denial, received HTTP {denial.status_code}")
+    if token is not None:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as anonymous:
+            denial = await anonymous.post(
+                endpoint, json=INIT, headers={"Accept": "application/json, text/event-stream"}
+            )
+        if denial.status_code not in {401, 403}:
+            raise RuntimeError(f"Expected access denial, received HTTP {denial.status_code}")
 
     async with Client(StreamableHttpTransport(endpoint, auth=token), timeout=360) as client:
         names = {tool.name for tool in await client.list_tools()}
@@ -66,17 +67,19 @@ async def verify(endpoint: str, token: str, accession: str, snapshot: str) -> No
             aspect.get("predictions") for aspect in payload.get("predictions", [])
         ):
             raise RuntimeError("Expected real TabICL predictions")
-    print(f"Verified access control, MCP tools, UI and TabICL prediction on {snapshot}.")
+    access = "anonymous" if token is None else "authenticated"
+    print(f"Verified {access} MCP access, UI and TabICL prediction on {snapshot}.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--token-file", type=Path, default=Path("data/cloud/access-token.txt"))
+    parser.add_argument("--public", action="store_true", help="Use the endpoint without a token.")
     parser.add_argument("--accession", required=True)
     parser.add_argument("--snapshot", required=True)
     args = parser.parse_args()
-    token = args.token_file.read_text(encoding="utf-8-sig").strip()
+    token = None if args.public else args.token_file.read_text(encoding="utf-8-sig").strip()
     asyncio.run(verify(args.endpoint, token, args.accession, args.snapshot))
 
 

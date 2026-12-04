@@ -24,6 +24,7 @@ import modal
 APP_NAME = "protloom"
 VOLUME_NAME = "protloom-data"
 SECRET_NAME = "protloom-runtime"  # noqa: S105 - name of a Modal secret, not a value
+PUBLIC_PREDICTIONS_PER_DAY = 12
 DATA = "/data"
 REPO = Path(__file__).resolve().parents[1]
 UI_HTML = REPO / "src" / "protloom" / "mcp" / "static" / "analysis.html"
@@ -48,10 +49,11 @@ _base = modal.Image.debian_slim(python_version="3.12").env(
     }
 )
 # --no-default-groups: the images contain runtime dependencies only (no dev/research tools).
-endpoint_image = (
-    _base.uv_sync(str(REPO), frozen=True, extra_options="--no-default-groups")
-    .add_local_python_source("protloom")
-    .add_local_file(UI_HTML, "/root/protloom/mcp/static/analysis.html")
+endpoint_image = _base.uv_sync(str(REPO), frozen=True, extra_options="--no-default-groups")
+if os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1":
+    endpoint_image = endpoint_image.env({"PROTLOOM_MODAL_PUBLIC_RELEASE": "1"})
+endpoint_image = endpoint_image.add_local_python_source("protloom").add_local_file(
+    UI_HTML, "/root/protloom/mcp/static/analysis.html"
 )
 worker_image = _base.uv_sync(
     str(REPO), frozen=True, extras=["model"], extra_options="--no-default-groups"
@@ -147,6 +149,14 @@ def _remote_backend():
     return backend
 
 
+def _reserve_public_prediction(quota: modal.Dict) -> bool:
+    day = datetime.now(UTC).date().isoformat()
+    return any(
+        quota.put(f"{day}/{slot}", True, skip_if_exists=True)
+        for slot in range(PUBLIC_PREDICTIONS_PER_DAY)
+    )
+
+
 @app.function(
     image=endpoint_image,
     secrets=[runtime],
@@ -161,10 +171,21 @@ def _remote_backend():
 @modal.concurrent(max_inputs=8)
 @modal.asgi_app()
 def mcp():
-    """Private MCP endpoint (single container, so the process-local rate limit holds)."""
+    """MCP endpoint with an explicit public-release gate and shared daily quota."""
+    from protloom.config import RuntimeSettings
     from protloom.mcp.server import create_app
 
-    return create_app(backend=_remote_backend())
+    settings = RuntimeSettings.from_env()
+    public = os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1"
+    settings = settings.model_copy(update={"public_serving": public})
+    if not public:
+        return create_app(settings, backend=_remote_backend())
+    quota = modal.Dict.from_name("protloom-public-quota", create_if_missing=True)
+    return create_app(
+        settings,
+        backend=_remote_backend(),
+        reserve_prediction=lambda: _reserve_public_prediction(quota),
+    )
 
 
 def _compatibility(sources: Path) -> dict | None:

@@ -14,12 +14,14 @@ from __future__ import annotations
 import argparse
 import hmac
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, TokenVerifier
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from protloom.config import Environment, MethodConfig, RuntimeSettings
 from protloom.mcp.tools import UI_URI, register_tools
@@ -63,7 +65,11 @@ def load_ui_html() -> str:
 
 
 def create_server(service: ProtLoomService, settings: RuntimeSettings) -> FastMCP:
-    auth = SharedTokenVerifier(settings.access_token) if settings.access_token else None
+    auth = (
+        SharedTokenVerifier(settings.access_token)
+        if settings.access_token and not settings.public_serving
+        else None
+    )
     mcp = FastMCP("ProtLoom", instructions=INSTRUCTIONS, version="0.1.0", auth=auth)
     register_tools(mcp, service)
 
@@ -113,7 +119,9 @@ def local_backend(
 
 
 def build_service(
-    settings: RuntimeSettings, backend: PredictionBackend | None = None
+    settings: RuntimeSettings,
+    backend: PredictionBackend | None = None,
+    reserve_prediction: Callable[[], bool] | None = None,
 ) -> ProtLoomService:
     method = settings.load_method_config()
     registry = SnapshotRegistry(settings.reference_root) if settings.reference_root else None
@@ -126,12 +134,55 @@ def build_service(
         backend,
         uniprot=UniProtClient() if settings.live_providers else None,
         quickgo=QuickGOClient() if settings.live_providers else None,
+        reserve_prediction=reserve_prediction,
     )
 
 
-def create_app(settings: RuntimeSettings | None = None, backend: PredictionBackend | None = None):
+def _limit_public_body(app: ASGIApp) -> ASGIApp:
+    async def limited(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await app(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > 16 * 1024:
+                await JSONResponse({"error": "Request body is too large."}, status_code=413)(
+                    scope, receive, send
+                )
+                return
+            body.extend(chunk)
+            if not message.get("more_body", False):
+                break
+
+        request_message: list[Message] = [{"type": "http.request", "body": bytes(body)}]
+
+        async def replay() -> Message:
+            if request_message:
+                return request_message.pop()
+            return await receive()
+
+        await app(scope, replay, send)
+
+    return limited
+
+
+def create_app(
+    settings: RuntimeSettings | None = None,
+    backend: PredictionBackend | None = None,
+    reserve_prediction: Callable[[], bool] | None = None,
+):
     """ASGI application for uvicorn or Modal."""
     settings = settings or RuntimeSettings.from_env()
+    if settings.public_serving:
+        if settings.prediction_enabled and reserve_prediction is None:
+            raise RuntimeError("Public predictions require a shared quota.")
+        settings = settings.model_copy(
+            update={"live_providers": False, "generative_enrichment": False}
+        )
     if (
         settings.environment == Environment.PRODUCTION
         and not settings.access_token
@@ -141,8 +192,9 @@ def create_app(settings: RuntimeSettings | None = None, backend: PredictionBacke
             "Refusing to serve production without PROTLOOM_ACCESS_TOKEN or an "
             "explicitly enabled public-serving gate"
         )
-    mcp = create_server(build_service(settings, backend), settings)
-    return mcp.http_app(path="/mcp", stateless_http=True)
+    mcp = create_server(build_service(settings, backend, reserve_prediction), settings)
+    app = mcp.http_app(path="/mcp", stateless_http=True)
+    return _limit_public_body(app) if settings.public_serving else app
 
 
 def main() -> None:

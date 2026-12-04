@@ -20,6 +20,16 @@ rankings: they are not probabilities and not experimental evidence.
 - Operations runbook (Modal, sync, rollback, budget): [`docs/runbook.md`](docs/runbook.md)
 - Data/model provenance and third-party notices: [`docs/provenance.md`](docs/provenance.md)
 
+## Hosted MCP
+
+Connect an MCP client over Streamable HTTP to
+[ProtLoom on Modal](https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp).
+The public endpoint accepts reviewed UniProt accessions and protein names.
+Search and annotation lookup use the reference snapshot. Predictions reuse stored
+embeddings and share a global quota of 12 model runs per UTC day. A comparison
+uses two model runs. See the [operations runbook](docs/runbook.md#public-access)
+for the client configuration and quotas.
+
 ## Layout
 
 ```text

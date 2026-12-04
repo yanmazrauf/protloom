@@ -129,6 +129,38 @@ the configuration file and Git.
 `claude mcp list` checks the client connection. Use `deployment.smoke_mcp` to verify
 a real prediction and the analysis resource.
 
+### Public access
+
+Verify the Modal Workspace usage and default net spend limits before a public release.
+The current Starter workspace uses a **$25 monthly usage limit** with a **$0 default
+net spend limit**. The workspace limit applies across apps. The Modal dashboard
+notes that volume storage charges may continue outside the workload stop.
+
+Deploy the same endpoint with the explicit public-release flag. The runtime secret
+stays available for private mode.
+
+```powershell
+$env:PROTLOOM_SERVING_ONLY = "1"
+$env:PROTLOOM_MODAL_PUBLIC_RELEASE = "1"
+uv run modal deploy deployment/modal_app.py
+Remove-Item Env:PROTLOOM_MODAL_PUBLIC_RELEASE
+uv run python -m deployment.smoke_mcp --public --endpoint https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp --accession A0A0C5B5G6 --snapshot swissprot-2026-04
+```
+
+Claude Code client setup:
+
+```powershell
+claude mcp add --transport http protloom https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp
+```
+
+Public mode uses the reference snapshot and already stored embeddings. Live
+providers, raw sequence input and generative enrichment are disabled. The
+shared Modal Dict allows 12 inference invocations per UTC day, including
+two invocations for a full comparison. It consumes a slot before dispatch and
+keeps it if the worker fails. Quota errors block new inference.
+To restore bearer-token access, deploy with `PROTLOOM_SERVING_ONLY=1` and the
+public-release flag unset.
+
 ## 4. Incidents
 
 | Situation | Action |

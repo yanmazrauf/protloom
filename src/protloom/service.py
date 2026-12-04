@@ -82,6 +82,7 @@ class PredictionRequest(BaseModel):
     limit: int
     generative_enrichment: bool = False  # requested by the user
     generative_allowed: bool = False  # server-side capability decision (never client-set)
+    reference_embedding_only: bool = False
 
 
 class PredictionResponse(BaseModel):
@@ -182,6 +183,7 @@ class ProtLoomService:
         backend: PredictionBackend | None,
         uniprot: UniProtClient | None = None,
         quickgo: QuickGOClient | None = None,
+        reserve_prediction: Callable[[], bool] | None = None,
     ) -> None:
         self.settings = settings
         self.method = method
@@ -190,6 +192,7 @@ class ProtLoomService:
         self.uniprot = uniprot if settings.live_providers else None
         self.quickgo = quickgo if settings.live_providers else None
         self.gate = PredictionGate(settings)
+        self.reserve_prediction = reserve_prediction
 
     # ------------------------------------------------------------------ snapshot
 
@@ -262,6 +265,11 @@ class ProtLoomService:
 
     def _analyze(self, query: ProteinQuery) -> tuple[AnalysisResult, str | None]:
         """Resolve identity and known annotations. Returns ``(result, sequence)``."""
+        if self.settings.public_serving and query.sequence:
+            return AnalysisResult(
+                status=Status.UNSUPPORTED_SEQUENCE,
+                message="Public access uses reviewed UniProt accessions or protein names.",
+            ), None
         snapshot = self._snapshot()
         if snapshot is None:
             return AnalysisResult(
@@ -579,9 +587,22 @@ class ProtLoomService:
             limit=min(query.limit, self.method.limits.max_results),
             generative_enrichment=query.generative_enrichment,
             generative_allowed=self.settings.generative_enrichment,
+            reference_embedding_only=self.settings.public_serving,
         )
         start = time.perf_counter()
         try:
+            if self.settings.public_serving:
+                try:
+                    reserved = self.reserve_prediction is not None and self.reserve_prediction()
+                except Exception as exc:
+                    log.warning("Public prediction quota unavailable: %s", type(exc).__name__)
+                    result.message = "Public prediction quota could not be checked."
+                    result.status = Status.CAPACITY_EXHAUSTED
+                    return result
+                if not reserved:
+                    result.status = Status.CAPACITY_EXHAUSTED
+                    result.message = "The shared public prediction quota has been reached."
+                    return result
             response = self.backend(request)
         finally:
             self.gate.release()
@@ -734,6 +755,11 @@ def run_prediction(
         vector = snapshot.vectors.vectors(np.asarray(rows[:1]))[0]
         embedding = "reused"
     else:
+        if request.reference_embedding_only:
+            return PredictionResponse(
+                status=Status.UNSUPPORTED_SEQUENCE,
+                message="A stored embedding is required for public predictions.",
+            )
         compat = snapshot.manifest.encoder.compatibility or ""
         if encoder_factory is None or not (compat.startswith("verified") and FINGERPRINT in compat):
             return PredictionResponse(
