@@ -14,7 +14,7 @@ examples without updating its pretrained weights.
 
 ## System architecture
 
-![The MCP app sends protein queries to the shared prediction engine. The engine reads a versioned snapshot with DuckDB, FAISS, and the GO graph, then sends context and query features to the frozen TabICLv2 model and returns ranked GO terms.](docs/protloom-architecture.svg)
+![An MCP client turns a natural-language request into a structured protein query. The ProtLoom engine retrieves GO candidates, selects context adaptively, and scores feature tables with frozen TabICLv2. DuckDB, FAISS, and the GO graph are built from separate reference sources.](docs/protloom-architecture.svg)
 
 ## How it works
 
