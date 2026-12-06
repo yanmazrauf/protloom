@@ -12,9 +12,11 @@ aspect, it selects a small set of reference protein–term pairs based on the an
 available and the similarity of nearby proteins. TabICLv2 scores the candidates using those
 examples without updating its pretrained weights.
 
-## How it works
+## System architecture
 
-![ProtLoom workflow from protein input and versioned reference data through GO candidate retrieval, adaptive context selection, TabICLv2 scoring, and ranked predictions](docs/protloom-workflow.svg)
+![The MCP app sends protein queries to the shared prediction engine. The engine reads a versioned snapshot with DuckDB, FAISS, and the GO graph, then sends context and query features to the frozen TabICLv2 model and returns ranked GO terms.](docs/protloom-architecture.svg)
+
+## How it works
 
 1. **Resolve the query.** Use a UniProt accession, a protein or gene name (with organism
    when needed), or, on deployments that accept sequence input, one amino-acid sequence in
