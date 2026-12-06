@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
-from protloom.ontology import Ontology
+from protloom.config import MethodConfig
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,17 @@ class TabICLScorer:
         self.batch_size = batch_size
         self.device = device
         self.seed = seed
+
+    @classmethod
+    def from_config(cls, model_dir: Path, method: MethodConfig) -> TabICLScorer:
+        settings = method.model
+        return cls(
+            model_dir / settings.checkpoint,
+            n_estimators=settings.n_estimators,
+            batch_size=settings.batch_size,
+            seed=method.seed,
+            expected_sha256=settings.checkpoint_sha256,
+        )
 
     @property
     def identity(self) -> str:
@@ -115,17 +126,3 @@ def _sha256(path: Path) -> str:
         while block := handle.read(1 << 20):
             digest.update(block)
     return digest.hexdigest()
-
-
-def propagate_scores(ontology: Ontology, raw: Mapping[str, float]) -> dict[str, tuple[float, bool]]:
-    """Parent score = max(own raw score, raw scores of scored descendants).
-
-    Only terms that were scored are returned (no new terms are introduced); the flag is
-    True where the final score comes from a descendant.
-    """
-    final = {go_id: (score, False) for go_id, score in raw.items()}
-    for child, score in raw.items():
-        for ancestor in ontology.ancestors(child):
-            if ancestor in final and score > final[ancestor][0]:
-                final[ancestor] = (score, True)
-    return final

@@ -10,9 +10,8 @@ protein's visible knowledge. The context then conditions the frozen TabICLv2 cla
 and no model weights are updated. It is offered as an MCP server with a small embedded
 view. A research runner reuses the same engine.
 
-The adaptive selection is a **hypothesis under test**, not an established result. No
-benchmark results are reported here because no benchmark has been run. Scores are model
-rankings: they are not probabilities and not experimental evidence.
+Adaptive selection is a **hypothesis under test**. Pilot results are kept with their
+run manifests. Scores rank candidate terms for follow-up research.
 
 - Current implementation brief: [Multi-evidence update v1.2](PROTLOOM_MULTI_EVIDENCE_UPDATE.md)
 - Base specification: [`PROJECT_SPECIFICATION.md`](PROJECT_SPECIFICATION.md)
@@ -36,16 +35,21 @@ directory submission.
 ## Layout
 
 ```text
-src/protloom/   config, schemas, ontology, service (product orchestration)
-  engine/       knowledge, candidates, context selection and coverage objectives, features, labels, predictor, pipeline
-  data/         DuckDB store, FAISS vectors, prototypes, snapshots, preparation, sync, synthetic fixture
-  providers/    UniProt, QuickGO (live product lookups only), ProtT5 encoder
-  mcp/          FastMCP server and tools (UI bundle built into mcp/static/)
-ui/             React + TypeScript MCP App view (single-file bundle)
-research/       runner, baselines, temporal datasets, CAFA evaluator adapter, configs
-deployment/     Modal app (CPU endpoint, inference worker, gated operations)
-tests/          unit, integration, leakage, MCP protocol and contract tests
+src/protloom/   request orchestration, contracts, inference backend and scientific engine
+ui/             React and TypeScript MCP view
+research/       experiment runner, baselines, temporal datasets and CAFA evaluation
+deployment/     separate Modal entry points for serving and owner-run operations
+tests/          synthetic snapshot, test scorer, suites and an opt-in live MCP check
 ```
+
+| Step | Code |
+| --- | --- |
+| Resolve a protein and read its stored annotations | [Product service](src/protloom/service.py), [DuckDB queries](src/protloom/data/reference.py) |
+| Pin the reference and obtain the query embedding | [Snapshots](src/protloom/data/snapshots.py), [inference backend](src/protloom/inference.py) |
+| Retrieve similar proteins and propose GO terms | [FAISS index](src/protloom/data/vectors.py), [candidate generation](src/protloom/engine/candidates.py) |
+| Build reference protein–term rows and choose a bounded context | [Row pools](src/protloom/engine/context_pool.py), [adaptive and fixed selectors](src/protloom/engine/context.py) |
+| Build numeric features and score the candidates | [Engine pipeline](src/protloom/engine/pipeline.py), [features](src/protloom/engine/features.py), [frozen TabICL adapter](src/protloom/engine/predictor.py) |
+| Rank terms and attach supporting evidence | [Ranking](src/protloom/engine/ranking.py), [MCP tools](src/protloom/mcp/tools.py) |
 
 ## Prerequisites
 
@@ -75,7 +79,7 @@ Build the deterministic **synthetic** fixture snapshot and start the MCP server 
 The fixture is visibly marked as demo data and is refused in production.
 
 ```powershell
-uv run python -m protloom.data.preparation fixture --root data/reference --publish
+uv run python -m tests.snapshot_fixture --root data/reference --publish
 $env:PROTLOOM_REFERENCE_ROOT = "data/reference"; $env:PROTLOOM_LIVE_PROVIDERS = "0"
 uv run python -m protloom.mcp.server      # http://127.0.0.1:8000/mcp (Streamable HTTP)
 ```
@@ -158,10 +162,10 @@ cloud with `--action build-structures` (AlphaFold DB + Foldseek, metered).
 
 ## Deployment
 
-`deployment/modal_app.py` defines a scale-to-zero CPU MCP endpoint, a single on-demand
-inference worker and single-writer maintenance actions. Deployment is manual and private:
-the endpoint requires an access token, and costly actions refuse to run without
-`--confirm-budget`. See [`docs/runbook.md`](docs/runbook.md).
+`deployment/modal_app.py` deploys the scale-to-zero MCP endpoint and inference worker.
+`deployment/modal_operations.py` runs reference preparation, maintenance and research
+as owner-initiated jobs. Metered operations require `--confirm-budget`. See
+[`docs/runbook.md`](docs/runbook.md) for release flags and verification commands.
 
 ## Limitations
 
@@ -171,8 +175,8 @@ the endpoint requires an access token, and costly actions refuse to run without
   positive labels by default. Unannotated pairs are unlabeled, not negative.
 - GO terms with no supported reference positives cannot be predicted. They are counted as
   misses in evaluation.
-- The rate limit is per process and applies only to the single-container private
-  deployment. It is not a billing cap.
+- The service caps concurrent inference. Hosted public use also has a shared daily quota
+  and a separate workspace billing limit.
 - Structural evidence applies only to queries whose sequence is identical to a reference
   protein with an AlphaFold DB model. Generative enrichment is experimental, off by
   default, and has no vetted catalog yet.

@@ -12,22 +12,15 @@ import logging
 import threading
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Literal, Protocol
-
-import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
 
 from protloom.config import Environment, MethodConfig, RuntimeSettings
-from protloom.data.snapshots import Snapshot, active_snapshot_id, snapshot_path
-from protloom.engine.knowledge import KnownTerm
-from protloom.engine.predictor import Scorer
+from protloom.data.snapshots import Snapshot, SnapshotRegistry
+from protloom.inference import KnownTermIn, PredictionBackend, PredictionRequest, snapshot_versions
 from protloom.ontology import (
     EVIDENCE_RELIABILITY,
-    Aspect,
     EvidenceGroup,
     Ontology,
     OntologyError,
@@ -40,7 +33,6 @@ from protloom.schemas import (
     AnalysisResult,
     Annotation,
     AnnotationOrigin,
-    AspectPredictions,
     CandidateOrigin,
     ChannelReport,
     ChannelStatus,
@@ -52,80 +44,11 @@ from protloom.schemas import (
     ResolvedProtein,
     Status,
     TermChange,
-    Versions,
-    sequence_sha256,
 )
 
 log = logging.getLogger(__name__)
 
 MAX_DISPLAYED_ANNOTATIONS = 300
-
-
-class KnownTermIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    go_id: str
-    reliability: float = Field(ge=0, le=1)
-
-
-class PredictionRequest(BaseModel):
-    """Typed, serializable unit of work for the inference worker."""
-
-    model_config = ConfigDict(extra="forbid")
-    request_id: str
-    snapshot_id: str
-    sequence: str
-    accession: str | None = None
-    taxon_id: int | None = None
-    known: list[KnownTermIn] = Field(default_factory=list)
-    negated: list[str] = Field(default_factory=list)
-    aspects: list[Aspect]
-    limit: int
-    generative_enrichment: bool = False  # requested by the user
-    generative_allowed: bool = False  # server-side capability decision (never client-set)
-    reference_embedding_only: bool = False
-
-
-class PredictionResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    status: Status
-    message: str | None = None
-    aspects: list[AspectPredictions] = Field(default_factory=list)
-    versions: Versions | None = None
-    timing_ms: dict[str, float] = Field(default_factory=dict)
-    embedding: str | None = None  # "reused" | "encoded"
-    channels: list[ChannelReport] = Field(default_factory=list)
-    effective_mode: Literal["standard", "generative_enrichment"] = "standard"
-
-
-PredictionBackend = Callable[[PredictionRequest], PredictionResponse]
-
-
-class Encoder(Protocol):
-    def encode(self, sequences: list[str], max_length: int) -> np.ndarray: ...
-
-
-class SnapshotRegistry:
-    """Loads snapshots by ID with a small LRU cache; never mixes versions in a request."""
-
-    def __init__(self, root: Path, capacity: int = 2) -> None:
-        self.root = root
-        self.capacity = capacity
-        self._cache: OrderedDict[str, Snapshot] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def active_id(self) -> str | None:
-        return active_snapshot_id(self.root)
-
-    def get(self, snapshot_id: str) -> Snapshot:
-        with self._lock:
-            if snapshot_id in self._cache:
-                self._cache.move_to_end(snapshot_id)
-                return self._cache[snapshot_id]
-            snapshot = Snapshot(snapshot_path(self.root, snapshot_id))
-            self._cache[snapshot_id] = snapshot
-            while len(self._cache) > self.capacity:
-                self._cache.popitem(last=False)  # readers holding it keep their reference
-            return snapshot
 
 
 class PredictionGate:
@@ -157,21 +80,6 @@ class PredictionGate:
 
     def release(self) -> None:
         self._semaphore.release()
-
-
-def _versions(
-    snapshot: Snapshot, method: MethodConfig | None = None, model: str | None = None
-) -> Versions:
-    m = snapshot.manifest
-    return Versions(
-        snapshot_id=m.snapshot_id,
-        snapshot_cutoff=m.cutoff or m.created_at[:10],
-        snapshot_kind=m.kind,
-        method_fingerprint=method.fingerprint() if method else None,
-        selection_policy=method.context.policy.value if method else None,
-        model=model,
-        encoder=m.encoder.fingerprint,
-    )
 
 
 class ProtLoomService:
@@ -226,12 +134,17 @@ class ProtLoomService:
     def search(
         self, name: str, organism: str | None, limit: int
     ) -> tuple[Status, list[ProteinCandidate], str | None]:
+        return self._search(name, organism, limit)
+
+    def _search(
+        self, name: str, organism: str | None, limit: int, *, snapshot: Snapshot | None = None
+    ) -> tuple[Status, list[ProteinCandidate], str | None]:
         if self.uniprot is not None:
             try:
                 return Status.OK, self.uniprot.search(name, organism, limit), None
             except ProviderUnavailableError:
                 log.warning("UniProt search unavailable; falling back to snapshot")
-        snapshot = self._snapshot()
+        snapshot = snapshot if snapshot is not None else self._snapshot()
         if snapshot is None:
             return (
                 Status.PROVIDER_UNAVAILABLE,
@@ -277,7 +190,7 @@ class ProtLoomService:
             ), None
         result = AnalysisResult(
             status=Status.OK,
-            versions=_versions(snapshot),
+            versions=snapshot_versions(snapshot),
             lookup_time=datetime.now(UTC),
             evidence=EvidenceStatus(generative_capability=self.settings.generative_enrichment),
         )
@@ -303,7 +216,9 @@ class ProtLoomService:
         else:
             accession = query.accession
             if query.name:
-                status, candidates, note = self.search(query.name, query.organism, 10)
+                status, candidates, note = self._search(
+                    query.name, query.organism, 10, snapshot=snapshot
+                )
                 if status != Status.OK:
                     result.status, result.message = status, note
                     return result, None
@@ -440,7 +355,7 @@ class ProtLoomService:
             ]
             result.warnings.append(
                 f"Annotations from snapshot {snapshot.id} "
-                f"(cutoff {_versions(snapshot).snapshot_cutoff})."
+                f"(cutoff {snapshot_versions(snapshot).snapshot_cutoff})."
             )
         result.annotation_source = source
         names = snapshot.store.term_names(r[0] for r in rows)
@@ -728,78 +643,3 @@ def align_changes(before: AnalysisResult, after: AnalysisResult) -> list[TermCha
 
 
 # ---------------------------------------------------------------------- worker side
-
-
-def run_prediction(
-    request: PredictionRequest,
-    registry: SnapshotRegistry,
-    method: MethodConfig,
-    scorer_factory: Callable[[], Scorer],
-    encoder_factory: Callable[[], Encoder] | None = None,
-) -> PredictionResponse:
-    """Execute a prediction on the worker (or in-process locally)."""
-    from protloom.engine.pipeline import Engine, EngineQuery
-    from protloom.engine.predictor import ModelUnavailableError
-    from protloom.providers.prott5 import FINGERPRINT, UnsupportedSequenceError
-
-    try:
-        snapshot = registry.get(request.snapshot_id)
-    except (OSError, ValueError) as exc:
-        log.error("snapshot %s unavailable: %s", request.snapshot_id, type(exc).__name__)
-        return PredictionResponse(
-            status=Status.NOT_READY, message="Reference snapshot unavailable."
-        )
-    start = time.perf_counter()
-    rows = snapshot.rows_with_sequence(sequence_sha256(request.sequence))
-    if rows:
-        vector = snapshot.vectors.vectors(np.asarray(rows[:1]))[0]
-        embedding = "reused"
-    else:
-        if request.reference_embedding_only:
-            return PredictionResponse(
-                status=Status.UNSUPPORTED_SEQUENCE,
-                message="A stored embedding is required for public predictions.",
-            )
-        compat = snapshot.manifest.encoder.compatibility or ""
-        if encoder_factory is None or not (compat.startswith("verified") and FINGERPRINT in compat):
-            return PredictionResponse(
-                status=Status.UNSUPPORTED_SEQUENCE,
-                message="This sequence is not in the reference snapshot and runtime encoding "
-                "has not been validated against the snapshot's embedding space.",
-            )
-        try:
-            vector = encoder_factory().encode(
-                [request.sequence], method.limits.max_sequence_length
-            )[0]
-        except UnsupportedSequenceError as exc:
-            return PredictionResponse(status=Status.UNSUPPORTED_SEQUENCE, message=str(exc))
-        embedding = "encoded"
-    embed_ms = (time.perf_counter() - start) * 1000
-    try:
-        scorer = scorer_factory()
-        engine = Engine(snapshot, method, scorer, generative_allowed=request.generative_allowed)
-        result = engine.predict(
-            EngineQuery(
-                vector=vector,
-                sequence=request.sequence,
-                aspects=request.aspects,
-                known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
-                negated=frozenset(request.negated),
-                accession=request.accession,
-                taxon_id=request.taxon_id,
-                limit=request.limit,
-                generative_enrichment=request.generative_enrichment,
-            )
-        )
-    except ModelUnavailableError as exc:
-        return PredictionResponse(status=Status.MODEL_UNAVAILABLE, message=str(exc))
-    model = getattr(scorer, "identity", type(scorer).__name__)
-    return PredictionResponse(
-        status=Status.OK,
-        aspects=result.aspects,
-        versions=_versions(snapshot, method, model),
-        timing_ms={"embedding": embed_ms, **result.timing_ms},
-        embedding=embedding,
-        channels=result.channels,
-        effective_mode=result.effective_mode,
-    )

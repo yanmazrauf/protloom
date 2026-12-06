@@ -1,4 +1,4 @@
-"""Bounded context construction and the four selection policies.
+"""Allocate and rank reference pairs within the context budget.
 
 All policies share the candidate pool, reference eligibility, label policy, feature
 builder and total budget ``B``; they differ only in how rows are allocated and ranked:
@@ -15,44 +15,16 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from enum import IntEnum
 
 import numpy as np
 
 from protloom.config import SelectionPolicy
 from protloom.engine.candidates import Candidate
-from protloom.engine.knowledge import Category, VisibleKnowledge, _unit_hash
-from protloom.engine.labels import Label, pair_labels
+from protloom.engine.context_pool import Pool, RowPool
+from protloom.engine.knowledge import Category, _unit_hash
+from protloom.engine.labels import Label
 from protloom.engine.request import RequestState
 from protloom.ontology import Aspect
-
-
-class Pool(IntEnum):
-    SEQUENCE = 0
-    ANNOTATION = 1
-    FUNCTION = 2
-
-
-@dataclass
-class RowPool:
-    rows: np.ndarray  # reference vector rows
-    cols: np.ndarray  # term columns
-    pool: np.ndarray  # Pool codes (first pool that proposed the pair)
-    label: np.ndarray  # Label codes
-
-    memberships: np.ndarray  # bitmask of every source that proposed the pair
-
-    def __len__(self) -> int:
-        return len(self.rows)
-
-    def subset(self, mask: np.ndarray) -> RowPool:
-        return RowPool(
-            self.rows[mask],
-            self.cols[mask],
-            self.pool[mask],
-            self.label[mask],
-            self.memberships[mask],
-        )
 
 
 @dataclass
@@ -69,103 +41,6 @@ class Selection:
 
 def _row_hash(seed: int, rows: np.ndarray, cols: np.ndarray, salt: str) -> np.ndarray:
     return np.asarray([_unit_hash(seed, salt, r, c) for r, c in zip(rows, cols, strict=True)])
-
-
-def build_pools(
-    state: RequestState, aspect: Aspect, candidates: list[Candidate], bag: int = 0
-) -> RowPool:
-    """Construct deduplicated, labeled reference pairs from the three pools."""
-    snap = state.snapshot
-    cfg = state.method.context
-    seed = state.seed + 1000 * bag
-    cand_cols = np.asarray([c.col for c in candidates], dtype=np.int64)
-    annotated = snap.aspect_annotated[aspect]
-    parts: list[tuple[np.ndarray, np.ndarray, Pool]] = []
-
-    # sequence pool: query neighbors × candidates
-    nbr = state.query_neighbors.rows[0]
-    nbr = nbr[nbr >= 0]
-    if nbr.size:
-        parts.append((np.repeat(nbr, len(cand_cols)), np.tile(cand_cols, len(nbr)), Pool.SEQUENCE))
-
-    # annotation pool: proteins sharing the query's most specific visible terms
-    seeds = state.informative_visible_terms(state.knowledge, cfg.annotation_pool_terms)
-    if seeds:
-        csc = snap.labels.propagated_csc
-        shared: dict[int, int] = {}
-        for term in seeds:
-            seed_col = snap.term_col[term]
-            for r in csc.indices[csc.indptr[seed_col] : csc.indptr[seed_col + 1]]:
-                if not state.is_excluded(int(r)):
-                    shared[int(r)] = shared.get(int(r), 0) + 1
-        ranked = sorted(shared, key=lambda r: (-shared[r], _unit_hash(seed, "ann", r)))
-        prot = np.asarray(ranked[: cfg.annotation_pool_proteins], dtype=np.int64)
-        if prot.size:
-            parts.append(
-                (np.repeat(prot, len(cand_cols)), np.tile(cand_cols, len(prot)), Pool.ANNOTATION)
-            )
-
-    # function pool: per-candidate positives (beyond nearest neighbors) and controlled
-    # unlabeled proteins studied in the same aspect
-    csc = snap.labels.propagated_csc
-    near = set(nbr.tolist())
-    studied = np.flatnonzero(annotated)
-    for col in cand_cols:
-        members = [
-            int(r)
-            for r in csc.indices[csc.indptr[col] : csc.indptr[col + 1]]
-            if not state.is_excluded(int(r))
-        ]
-        members.sort(key=lambda r: (r in near, _unit_hash(seed, "pos", col, r)))
-        pos = members[: cfg.function_pool_positives]
-        member_set = set(members)
-        unl: list[int] = []
-        if cfg.function_pool_unlabeled and studied.size:
-            order = sorted(
-                range(min(len(studied), 4 * cfg.function_pool_unlabeled + len(member_set))),
-                key=lambda i: _unit_hash(seed, "unl", col, i),
-            )
-            start = int(_unit_hash(seed, "offset", col) * len(studied))
-            for i in order:
-                r = int(studied[(start + i) % len(studied)])
-                if r not in member_set and not state.is_excluded(r):
-                    unl.append(r)
-                if len(unl) >= cfg.function_pool_unlabeled:
-                    break
-        prot = np.asarray(pos + unl, dtype=np.int64)
-        if prot.size:
-            parts.append((prot, np.full(len(prot), col, dtype=np.int64), Pool.FUNCTION))
-
-    if not parts:
-        empty = np.zeros(0, dtype=np.int64)
-        return RowPool(empty, empty, empty, empty.astype(np.int8), empty)
-    rows = np.concatenate([p[0] for p in parts])
-    cols = np.concatenate([p[1] for p in parts])
-    pools = np.concatenate([np.full(len(p[0]), p[2], dtype=np.int64) for p in parts])
-    keys = rows * (len(snap.term_ids) + 1) + cols
-    _, first, inverse = np.unique(keys, return_index=True, return_inverse=True)
-    memberships = np.zeros(len(first), dtype=np.int64)
-    np.bitwise_or.at(memberships, inverse, 1 << pools)
-    original_order = np.argsort(first)
-    memberships = memberships[original_order]
-    first = first[original_order]
-    rows, cols, pools = rows[first], cols[first], pools[first]
-    labels = pair_labels(
-        snap.labels.propagated, snap.labels.negated, snap.term_ids, snap.ontology, rows, cols
-    )
-    eligible = (labels == Label.POSITIVE) | ((labels == Label.UNLABELED) & annotated[rows])
-    eligible &= ~np.isin(rows, state.excluded)
-    if snap.taxonomy.available:
-        eligible &= np.array(
-            [
-                state.taxon_decision(str(snap.term_ids[c]), snap.row_taxa[int(r)]) != "incompatible"
-                for r, c in zip(rows, cols, strict=True)
-            ],
-            dtype=bool,
-        )
-    return RowPool(
-        rows[eligible], cols[eligible], pools[eligible], labels[eligible], memberships[eligible]
-    )
 
 
 def _ic_jaccard(a: frozenset[str], b: frozenset[str], ic: dict[str, float]) -> float:
@@ -302,7 +177,7 @@ def _percentiles(values: np.ndarray) -> np.ndarray:
     return (midranks[inverse] - midranks[0]) / (midranks[-1] - midranks[0])
 
 
-def _greedy_selection(
+def _select_greedily(
     state: RequestState,
     candidates: list[Candidate],
     pool: RowPool,
@@ -483,11 +358,29 @@ def select_context(
         score /= np.maximum(available_weight, 1e-12)
     if structure_weight > 0:
         structural = state.structure_scores()
-        t_score = np.asarray([structural.get(int(r), np.nan) for r in pool.rows])
-        has = np.isfinite(t_score)
-        score[has] = (1 - structure_weight) * score[has] + structure_weight * t_score[has]
+        structural_scores = np.asarray([structural.get(int(r), np.nan) for r in pool.rows])
+        has = np.isfinite(structural_scores)
+        score[has] = (1 - structure_weight) * score[has] + structure_weight * structural_scores[has]
     if greedy:
-        return _greedy_selection(state, candidates, pool, score, pool_weights, budget, s, seed)
+        return _select_greedily(state, candidates, pool, score, pool_weights, budget, s, seed)
+    return _select_with_quotas(
+        state, pool, policy, score, pool_weights, seed, candidate_count=len(candidates)
+    )
+
+
+def _select_with_quotas(
+    state: RequestState,
+    pool: RowPool,
+    policy: SelectionPolicy,
+    score: np.ndarray,
+    pool_weights: dict[Pool, float],
+    seed: int,
+    *,
+    candidate_count: int,
+) -> Selection:
+    """Fill per-source class quotas, then redistribute unused slots."""
+    cfg = state.method.context
+    budget = cfg.budget
     tiebreak = _row_hash(seed, pool.rows, pool.cols, "tie")
     if policy == SelectionPolicy.FIXED:
         score = tiebreak  # seeded random order: no relevance ranking
@@ -502,7 +395,7 @@ def select_context(
     quotas = largest_remainder(eligible_weights, budget) if eligible_weights else {}
     is_pos = pool.label == Label.POSITIVE
     pos_share = 1.0 / (1.0 + cfg.negative_ratio)
-    per_term_cap = max(4, math.ceil(2 * budget / max(len(candidates), 1)))
+    per_term_cap = max(4, math.ceil(2 * budget / max(candidate_count, 1)))
     snap = state.snapshot
     seq_key = snap.row_sequence_hash
 
@@ -556,18 +449,3 @@ def select_context(
         pool_rows={Pool(p).name.lower(): int((pool.pool == p).sum()) for p in Pool},
         shortages=shortages,
     )
-
-
-def visible_for(
-    state: RequestState,
-    rows: np.ndarray,
-    cols: np.ndarray,
-    positive: np.ndarray,
-    aspect: Aspect,
-    category: Category,
-) -> list[VisibleKnowledge]:
-    """Visible knowledge for selected reference rows (target hidden for positives)."""
-    return [
-        state.reference_visible(int(r), int(c), aspect, category)
-        for r, c in zip(rows, cols, strict=True)
-    ]

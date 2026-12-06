@@ -4,11 +4,11 @@
 
 | Artifact | Identity | How verified | Status |
 |---|---|---|---|
-| TabICLv2 classifier | HF `jingang/TabICL`, file `tabicl-classifier-v2-20260212.ckpt`, LFS sha256 `bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0`, 110,368,038 B | Digest from the HF API listing; enforced at load (`TabICLScorer(expected_sha256=…)`) and on download | Not yet downloaded or run in this environment (HF not reachable) |
+| TabICLv2 classifier | HF `jingang/TabICL`, file `tabicl-classifier-v2-20260212.ckpt`, LFS sha256 `bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0`, 110,368,038 B | Digest checked on download and at load | Used by the deployed prediction worker |
 | tabicl package | 2.2.0 (BSD-3-Clause) | `uv.lock` | Installed; API inspected |
-| ProtT5 encoder | HF `Rostlab/prot_t5_xl_half_uniref50-enc`, revision `94a6abc029ae13029317b140b7424e012bf8dfbf` | HF API metadata | Not downloaded; published-vs-runtime agreement not yet measured |
+| ProtT5 encoder | HF `Rostlab/prot_t5_xl_half_uniref50-enc`, revision `94a6abc029ae13029317b140b7424e012bf8dfbf` | HF API metadata and the snapshot's compatibility record | The public worker reuses stored reference embeddings |
 | CAFA-evaluator-PK | git `claradepaolis/CAFA-evaluator-PK` @ `e386b085e204ccfbd75a4f52c1a8b25987d8b465` (cafaeval 1.2.1, GPLv3) | `uv.lock`; adapter validated on a hand-computed example | Installed (research group), run as a subprocess |
-| CAFA5 evaluation data | Zenodo record 20186533 (resolve the newest version and pin its DOI and hashes) | — | Not retrieved (Zenodo not reachable) |
+| CAFA5 evaluation data | Zenodo DOI `10.5281/zenodo.22381862` | Downloaded archive checked against the record checksum | Used for a retrospective pilot on a yeast subset |
 
 Snapshot manifests record source URLs, release identifiers, checksums, the encoder
 fingerprint, the evidence and propagation policy, build parameters, counts, coverage and

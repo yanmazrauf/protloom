@@ -13,12 +13,15 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import platform
 import subprocess
 import time
 import tomllib
 from collections.abc import Callable
+from contextlib import closing
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib import metadata
@@ -27,8 +30,9 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+import protloom
 from protloom.config import MethodConfig, SelectionPolicy
-from protloom.data.snapshots import Snapshot
+from protloom.data.snapshots import Snapshot, sha256_file
 from protloom.engine.knowledge import KnownTerm
 from protloom.engine.pipeline import Engine, EngineQuery
 from protloom.engine.predictor import ModelUnavailableError, Scorer, TabICLScorer
@@ -36,6 +40,7 @@ from protloom.ontology import Aspect, OntologyError
 from protloom.schemas import AspectOutcome
 from research.baselines.methods import LightGBMBaseline, frequency, knn, read_external
 from research.datasets.benchmark import load_benchmark
+from research.run_artifacts import ProgressEntry, RunArtifacts, write_json
 
 POLICY_METHODS = {p.value: p for p in SelectionPolicy}
 OBJECTIVES = {"mmr", "adaptive_redundancy", "coverage", "fixed_coverage"}
@@ -115,7 +120,7 @@ class RunConfig(BaseModel):
 
     def method_config(self, spec: MethodSpec) -> MethodConfig:
         """Base method config plus the optional evidence enabled by the arm."""
-        raw = json.loads(json.dumps(self.method))
+        raw = deepcopy(self.method)
         if spec.base in OBJECTIVES:
             raw["context"] = {**raw.get("context", {}), "objective": spec.base}
         if spec.structure:
@@ -198,43 +203,57 @@ def run(
 ) -> Path:
     """Run all targets × methods; ``checkpoint`` (e.g. a volume commit) is called every
     ``checkpoint_every`` targets so an interrupted run resumes from saved progress."""
-    snapshot = Snapshot(config.snapshot, verify=True)
+    with closing(Snapshot(config.snapshot, verify=True)) as snapshot:
+        return _run_snapshot(config, snapshot, scorer_factory, checkpoint, checkpoint_every)
+
+
+def _source_fingerprint() -> str:
+    """Identify mounted Python and method sources when Git is absent on Modal."""
+    digest = hashlib.sha256()
+    for package, directory in (
+        ("protloom", Path(protloom.__file__).resolve().parent),
+        ("research", Path(__file__).resolve().parent),
+    ):
+        for source in sorted(directory.rglob("*.py")):
+            name = source.relative_to(directory).as_posix()
+            digest.update(f"{package}/{name}:{sha256_file(source)}\n".encode())
+    return digest.hexdigest()
+
+
+def _run_snapshot(
+    config: RunConfig,
+    snapshot: Snapshot,
+    scorer_factory: Callable[[], Scorer] | None,
+    checkpoint: Callable[[], None] | None,
+    checkpoint_every: int,
+) -> Path:
     if snapshot.manifest.kind not in {"research", "synthetic_fixture"}:
         raise ValueError("Research runs must use a research (or fixture/subset) snapshot")
     method_cfg = MethodConfig.model_validate(config.method)
     benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
     targets = benchmark.targets[: config.limit_proteins]
     out = config.output
-    (out / "predictions").mkdir(parents=True, exist_ok=True)
-    (out / "candidates").mkdir(parents=True, exist_ok=True)
     specs = {s.name: s for s in config.specs()}
-    progress_path = out / "progress.jsonl"
-    from protloom.data.snapshots import sha256_file
-
+    code_commit = _git_commit()
+    source_sha256 = _source_fingerprint()
     identity = {
         "config": config.model_dump(mode="json", exclude={"evaluation"}),
         "snapshot": sha256_file(config.snapshot / "manifest.json"),
         "inputs": {
-            str(p): sha256_file(p)
-            for p in [config.targets, config.ground_truth, config.known, *config.external.values()]
-            if p.exists()
+            str(path): sha256_file(path)
+            for path in [
+                config.targets,
+                config.ground_truth,
+                config.known,
+                *config.external.values(),
+            ]
+            if path.exists()
         },
         "arm_methods": {s.name: config.method_config(s).fingerprint() for s in specs.values()},
-        "commit": _git_commit(),
+        "commit": code_commit,
+        "source_sha256": source_sha256,
     }
-    identity_path = out / "run-identity.json"
-    if identity_path.exists():
-        if json.loads(identity_path.read_bytes()) != identity:
-            raise ValueError("Run inputs changed. Choose a fresh output directory.")
-    elif progress_path.exists():
-        raise ValueError("Previous output lacks a run identity. Choose a fresh output directory.")
-    else:
-        identity_path.write_text(json.dumps(identity, sort_keys=True), encoding="utf-8")
-    done = set()
-    if progress_path.exists():
-        for line in progress_path.read_text(encoding="utf-8").splitlines():
-            entry = json.loads(line)
-            done.add((entry["method"], entry["protein"]))
+    artifacts = RunArtifacts(out, config.methods, identity)
 
     scorer: Scorer | None = None
     model_identity = None
@@ -267,58 +286,63 @@ def run(
     external = {name: read_external(path, name) for name, path in config.external.items()}
 
     started = datetime.now(UTC).isoformat(timespec="seconds")
-    with progress_path.open("a", encoding="utf-8") as progress:
-        for index, protein in enumerate(targets, start=1):
-            if checkpoint is not None and index % checkpoint_every == 0:
-                checkpoint()
-            query, reason = _query(
-                snapshot, benchmark.known.get(protein, set()), protein, config.aspects
-            )
-            for name in config.methods:
-                if (name, protein) in done:
-                    continue
-                spec = specs[name]
-                start = time.perf_counter()
-                status, n = "ok", 0
-                channels: dict[str, str] = {}
-                contexts: dict = {}
-                if query is None:
-                    status = reason
-                elif spec.is_policy and model_error:
+    for index, protein in enumerate(targets, start=1):
+        remaining = [name for name in config.methods if (name, protein) not in artifacts.completed]
+        if not remaining:
+            continue
+        query, reason = _query(
+            snapshot, benchmark.known.get(protein, set()), protein, config.aspects
+        )
+        for name in remaining:
+            spec = specs[name]
+            start = time.perf_counter()
+            scores = None
+            origins = None
+            channels: dict[str, str] = {}
+            contexts: dict = {}
+            if query is None:
+                status = reason
+            elif spec.is_policy and model_error:
+                status = "model_unavailable"
+            else:
+                try:
+                    if spec.is_policy:
+                        scores, origins, channels, contexts = _policy_scores(
+                            spec, arm_engines[name], query
+                        )
+                    else:
+                        scores = _scores(name, engine, query, config.aspects, lightgbm, external)
+                except ModelUnavailableError:
                     status = "model_unavailable"
                 else:
-                    try:
-                        if spec.is_policy:
-                            scores, origins, channels, contexts = _policy_scores(
-                                spec, arm_engines[name], query
-                            )
-                            _append_candidates(out / "candidates" / f"{name}.tsv", protein, origins)
-                        else:
-                            scores = _scores(
-                                name, engine, query, config.aspects, lightgbm, external
-                            )
-                    except ModelUnavailableError:
-                        status = "model_unavailable"
-                    else:
-                        n = _append(out / "predictions" / f"{name}.tsv", protein, scores)
-                        status = "ok" if n else "no_predictions"
-                entry = {
-                    "method": name,
-                    "protein": protein,
-                    "status": status,
-                    "n": n,
-                    "seconds": round(time.perf_counter() - start, 4),
-                }
-                if channels:
-                    entry["channels"] = channels
-                    entry["contexts"] = contexts
-                progress.write(json.dumps(entry) + "\n")
-                progress.flush()
+                    status = "ok" if scores else "no_predictions"
+            entry: ProgressEntry = {
+                "method": name,
+                "protein": protein,
+                "status": status,
+                "n": len(scores) if scores is not None else 0,
+                "seconds": round(time.perf_counter() - start, 4),
+            }
+            if channels:
+                entry["channels"] = channels
+                entry["contexts"] = contexts
+            artifacts.record(entry, scores, origins)
+        if checkpoint is not None and index % checkpoint_every == 0:
+            checkpoint()
 
     _write_manifest(
-        out, config, snapshot, method_cfg, model_identity, model_error, training, started, targets
+        artifacts,
+        config,
+        snapshot,
+        method_cfg,
+        model_identity,
+        model_error,
+        training,
+        started,
+        targets,
+        code_commit,
+        source_sha256,
     )
-    snapshot.close()
     return out
 
 
@@ -326,13 +350,7 @@ def _tabicl_factory(config: RunConfig, method: MethodConfig) -> Callable[[], Sco
     def factory() -> Scorer:
         if config.model_dir is None:
             raise ModelUnavailableError("model_dir is not configured")
-        return TabICLScorer(
-            config.model_dir / method.model.checkpoint,
-            n_estimators=method.model.n_estimators,
-            batch_size=method.model.batch_size,
-            seed=method.seed,
-            expected_sha256=method.model.checkpoint_sha256,
-        )
+        return TabICLScorer.from_config(config.model_dir, method)
 
     return factory
 
@@ -386,12 +404,6 @@ def _policy_scores(
     return scores, result.candidate_origins, channels, contexts
 
 
-def _append_candidates(path: Path, protein: str, origins: dict[str, list[str]]) -> None:
-    with path.open("a", encoding="utf-8") as handle:
-        for go_id in sorted(origins):
-            handle.write(f"{protein}\t{go_id}\t{','.join(origins[go_id])}\n")
-
-
 def _scores(
     name: str,
     engine: Engine,
@@ -415,15 +427,8 @@ def _scores(
     return scores
 
 
-def _append(path: Path, protein: str, scores: dict[str, float]) -> int:
-    with path.open("a", encoding="utf-8") as handle:
-        for go_id in sorted(scores, key=lambda g: (-scores[g], g)):
-            handle.write(f"{protein}\t{go_id}\t{scores[go_id]:.6f}\n")
-    return len(scores)
-
-
 def _write_manifest(
-    out: Path,
+    artifacts: RunArtifacts,
     config: RunConfig,
     snapshot: Snapshot,
     method: MethodConfig,
@@ -432,11 +437,12 @@ def _write_manifest(
     training: dict,
     started: str,
     targets: list[str],
+    code_commit: str | None,
+    source_sha256: str,
 ) -> None:
     status_counts: dict[str, dict[str, int]] = {}
     seconds: dict[str, float] = {}
-    for line in (out / "progress.jsonl").read_text(encoding="utf-8").splitlines():
-        entry = json.loads(line)
+    for entry in artifacts.entries:
         counts = status_counts.setdefault(entry["method"], {})
         counts[entry["status"]] = counts.get(entry["status"], 0) + 1
         seconds[entry["method"]] = seconds.get(entry["method"], 0.0) + entry["seconds"]
@@ -444,10 +450,11 @@ def _write_manifest(
         "name": config.name,
         "started_at": started,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "config": json.loads(config.model_dump_json()),
+        "config": config.model_dump(mode="json"),
         "method_config": method.model_dump(mode="json"),
         "method_fingerprint": method.fingerprint(),
-        "code_commit": _git_commit(),
+        "code_commit": code_commit,
+        "source_sha256": source_sha256,
         "snapshot": {
             "id": snapshot.id,
             "kind": snapshot.manifest.kind,
@@ -462,7 +469,7 @@ def _write_manifest(
         "method_seconds": {k: round(v, 3) for k, v in seconds.items()},
         "versions": _versions(),
     }
-    (out / "run.json").write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    write_json(artifacts.root / "run.json", manifest)
 
 
 def main(argv: list[str] | None = None) -> None:

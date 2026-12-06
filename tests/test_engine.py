@@ -4,12 +4,11 @@ import pytest
 from protloom.config import MethodConfig, SelectionPolicy
 from protloom.engine.candidates import fuse, generate_candidates
 from protloom.engine.context import (
-    Pool,
-    build_pools,
     largest_remainder,
     policy_weights,
     select_context,
 )
+from protloom.engine.context_pool import Pool, build_pools
 from protloom.engine.features import descriptor_names, feature_names, pair_features
 from protloom.engine.knowledge import (
     Category,
@@ -21,7 +20,8 @@ from protloom.engine.knowledge import (
 )
 from protloom.engine.labels import Label, conditional_probability, pair_labels
 from protloom.engine.pipeline import Engine, EngineQuery
-from protloom.engine.predictor import ModelUnavailableError, TabICLScorer, propagate_scores
+from protloom.engine.predictor import ModelUnavailableError, TabICLScorer
+from protloom.engine.ranking import propagate_scores
 from protloom.engine.request import RequestState
 from protloom.ontology import ROOTS, Aspect
 from protloom.schemas import AspectOutcome, CandidateOrigin
@@ -322,7 +322,7 @@ def test_hidden_label_cannot_change_reference_features(tmp_path, method):
     import gzip
 
     from protloom.data.snapshots import Snapshot
-    from protloom.data.synthetic import build_fixture_snapshot
+    from tests.snapshot_fixture import build_fixture_snapshot
 
     root_a = tmp_path / "a"
     path_a, _ = build_fixture_snapshot(root_a, "a", method)
@@ -345,7 +345,7 @@ def test_hidden_label_cannot_change_reference_features(tmp_path, method):
             if not (f"\t{p_acc}\t" in ln and f"\t{g}\t" in ln)
         ]
     root_b = tmp_path / "b"
-    import protloom.data.synthetic as synth
+    import tests.snapshot_fixture as synth
 
     original = synth.write_fixture_sources
 

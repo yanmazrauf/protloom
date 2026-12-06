@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,7 +28,8 @@ INIT = {
 }
 
 
-async def verify(endpoint: str, token: str | None, accession: str, snapshot: str) -> None:
+async def verify(endpoint: str, token: str | None, accession: str, snapshot: str) -> dict:
+    start = time.perf_counter()
     parsed = urlsplit(endpoint)
     if (
         parsed.scheme != "https"
@@ -69,6 +73,19 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
             raise RuntimeError("Expected real TabICL predictions")
     access = "anonymous" if token is None else "authenticated"
     print(f"Verified {access} MCP access, UI and TabICL prediction on {snapshot}.")
+    return {
+        "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "access": access,
+        "accession": accession,
+        "versions": versions,
+        "elapsed_seconds": round(time.perf_counter() - start, 3),
+        "timing_ms": payload.get("timing_ms", {}),
+        "ranked_terms": [
+            {"go_id": term["go_id"], "score": term["score"], "propagated": term["propagated"]}
+            for aspect in payload["predictions"]
+            for term in aspect["predictions"]
+        ],
+    }
 
 
 def main() -> None:
@@ -78,9 +95,13 @@ def main() -> None:
     parser.add_argument("--public", action="store_true", help="Use the endpoint without a token.")
     parser.add_argument("--accession", required=True)
     parser.add_argument("--snapshot", required=True)
+    parser.add_argument("--report", type=Path, help="Save timings and ranked GO terms as JSON.")
     args = parser.parse_args()
     token = None if args.public else args.token_file.read_text(encoding="utf-8-sig").strip()
-    asyncio.run(verify(args.endpoint, token, args.accession, args.snapshot))
+    report = asyncio.run(verify(args.endpoint, token, args.accession, args.snapshot))
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

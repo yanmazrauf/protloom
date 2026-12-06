@@ -2,7 +2,7 @@
 
 Local development::
 
-    uv run python -m protloom.data.preparation fixture --root data/reference --publish
+    uv run python -m tests.snapshot_fixture --root data/reference --publish
     PROTLOOM_REFERENCE_ROOT=data/reference uv run python -m protloom.mcp.server
 
 Prediction stays disabled unless ``PROTLOOM_PREDICTION_ENABLED=1`` and the TabICL
@@ -23,11 +23,13 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from protloom.config import Environment, MethodConfig, RuntimeSettings
+from protloom.config import Environment, RuntimeSettings
+from protloom.data.snapshots import SnapshotRegistry
+from protloom.inference import PredictionBackend, model_backend
 from protloom.mcp.tools import UI_URI, register_tools
 from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import UniProtClient
-from protloom.service import PredictionBackend, ProtLoomService, SnapshotRegistry, run_prediction
+from protloom.service import ProtLoomService
 
 log = logging.getLogger(__name__)
 
@@ -115,31 +117,6 @@ def create_server(service: ProtLoomService, settings: RuntimeSettings) -> FastMC
     return mcp
 
 
-def local_backend(
-    settings: RuntimeSettings, method: MethodConfig, registry: SnapshotRegistry
-) -> PredictionBackend | None:
-    """In-process backend using the real TabICL checkpoint (no fallback model)."""
-    if settings.model_dir is None:
-        return None
-    from protloom.engine.predictor import TabICLScorer
-
-    def scorer():
-        return TabICLScorer(
-            settings.model_dir / method.model.checkpoint,
-            n_estimators=method.model.n_estimators,
-            batch_size=method.model.batch_size,
-            seed=method.seed,
-            expected_sha256=method.model.checkpoint_sha256,
-        )
-
-    def encoder():
-        from protloom.providers.prott5 import ProtT5Encoder
-
-        return ProtT5Encoder(settings.model_dir / "prott5")
-
-    return lambda request: run_prediction(request, registry, method, scorer, encoder)
-
-
 def build_service(
     settings: RuntimeSettings,
     backend: PredictionBackend | None = None,
@@ -147,8 +124,8 @@ def build_service(
 ) -> ProtLoomService:
     method = settings.load_method_config()
     registry = SnapshotRegistry(settings.reference_root) if settings.reference_root else None
-    if backend is None and registry is not None:
-        backend = local_backend(settings, method, registry)
+    if backend is None and registry is not None and settings.model_dir is not None:
+        backend = model_backend(registry, method, settings.model_dir)
     return ProtLoomService(
         settings,
         method,

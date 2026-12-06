@@ -2,6 +2,8 @@
 
 All cloud actions are manual. Nothing deploys on push, and no schedule is registered.
 Commands are shown for PowerShell from the repository root.
+The serving app is defined in `deployment/modal_app.py`. Run maintenance and
+research jobs through `deployment/modal_operations.py`.
 
 ## 0. Before any cloud action
 
@@ -54,10 +56,10 @@ Keep `$token` in your password manager. MCP clients send it as `Authorization: B
 ## 2. Data and models (costly; requires `--confirm-budget`)
 
 ```powershell
-uv run modal run deployment/modal_app.py --action readiness
-uv run modal run deployment/modal_app.py --action download-models --confirm-budget
-uv run modal run deployment/modal_app.py --action build-snapshot --subset yeast --confirm-budget
-uv run modal run deployment/modal_app.py --action publish --snapshot-id <id-from-build>
+uv run modal run deployment/modal_operations.py --action readiness
+uv run modal run deployment/modal_operations.py --action download-models --confirm-budget
+uv run modal run deployment/modal_operations.py --action build-snapshot --subset yeast --confirm-budget
+uv run modal run deployment/modal_operations.py --action publish --snapshot-id <id-from-build>
 ```
 
 `build-snapshot` downloads official files, reuses compatible embeddings, validates the
@@ -68,9 +70,9 @@ they have not seen yet.
 ### Optional: evidence research (v1.2)
 
 ```powershell
-uv run modal run deployment/modal_app.py --action build-structures --snapshot-id afdb-yeast-v1 --confirm-budget
-uv run modal run deployment/modal_app.py --action pilot --config pilot-yeast-evidence-modal.toml --confirm-budget
-uv run modal run deployment/modal_app.py --action evaluate --config pilot-yeast-evidence-modal.toml --confirm-budget
+uv run modal run deployment/modal_operations.py --action build-structures --snapshot-id afdb-yeast-v1 --confirm-budget
+uv run modal run deployment/modal_operations.py --action pilot --config pilot-yeast-evidence-modal.toml --confirm-budget
+uv run modal run deployment/modal_operations.py --action evaluate --config pilot-yeast-evidence-modal.toml --confirm-budget
 ```
 
 Or `deployment\cloud.ps1 -Only structures,evidence-pilot`. `build-structures` runs on CPU
@@ -87,9 +89,7 @@ commands above.
 
 ```powershell
 npm.cmd --prefix ui ci; npm.cmd --prefix ui run build
-$env:PROTLOOM_SERVING_ONLY = "1"
 uv run modal deploy deployment/modal_app.py
-Remove-Item Env:PROTLOOM_SERVING_ONLY
 ```
 
 Smoke test with the URL that Modal prints:
@@ -104,7 +104,7 @@ and redeploy. Verify access control, the embedded view and one real prediction w
 the same bearer token used by the MCP host.
 
 ```powershell
-uv run python -m deployment.smoke_mcp --endpoint https://<modal-host>/mcp --accession <reference-accession> --snapshot <active-snapshot>
+uv run python -m tests.smoke_mcp --endpoint https://<modal-host>/mcp --accession <reference-accession> --snapshot <active-snapshot>
 ```
 
 The check uses the git-ignored `data/cloud/access-token.txt` by default. Keep
@@ -126,8 +126,16 @@ the configuration file and Git.
 }
 ```
 
-`claude mcp list` checks the client connection. Use `deployment.smoke_mcp` to verify
+`claude mcp list` checks the client connection. Use `tests.smoke_mcp` to verify
 a real prediction and the analysis resource.
+
+Pass `--report results/checks/<run>/mcp.json` to record model and snapshot
+versions, elapsed time and ranked terms. Use
+`uv run pytest --junitxml=results/checks/<run>/python.xml` for a machine-readable
+local test report. Keep these files outside Git. A research run writes its
+own predictions, candidate provenance, progress journal and manifest in its
+configured output directory. Resume with the same inputs and code, and run one
+writer per experiment directory.
 
 ### Public access
 
@@ -140,11 +148,10 @@ Deploy the same endpoint with the explicit public-release flag. The runtime secr
 stays available for private mode.
 
 ```powershell
-$env:PROTLOOM_SERVING_ONLY = "1"
 $env:PROTLOOM_MODAL_PUBLIC_RELEASE = "1"
 uv run modal deploy deployment/modal_app.py
 Remove-Item Env:PROTLOOM_MODAL_PUBLIC_RELEASE
-uv run python -m deployment.smoke_mcp --public --endpoint https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp --accession A0A0C5B5G6 --snapshot swissprot-2026-04
+uv run python -m tests.smoke_mcp --public --endpoint https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp --accession A0A0C5B5G6 --snapshot swissprot-2026-04
 ```
 
 Claude Code client setup:
@@ -158,8 +165,7 @@ providers, raw sequence input and generative enrichment are disabled. The
 shared Modal Dict allows 12 inference invocations per UTC day, including
 two invocations for a full comparison. It consumes a slot before dispatch and
 keeps it if the worker fails. Quota errors block new inference.
-To restore bearer-token access, deploy with `PROTLOOM_SERVING_ONLY=1` and the
-public-release flag unset.
+To restore bearer-token access, deploy with the public-release flag unset.
 
 ## 4. Incidents
 
@@ -175,7 +181,7 @@ public-release flag unset.
 
 ## 5. Weekly release check (after approval only)
 
-`uv run modal run deployment/modal_app.py --action check-release` is a dry run: it
+`uv run modal run deployment/modal_operations.py --action check-release` is a dry run: it
 compares release identifiers and does not rebuild. To automate it, add
 `schedule=modal.Period(days=7)` to a dedicated check function, and only after the budget
 has been approved.

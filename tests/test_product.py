@@ -12,17 +12,13 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
 from protloom.config import Environment, MethodConfig, RuntimeSettings
+from protloom.data.snapshots import SnapshotRegistry
+from protloom.inference import PredictionResponse, run_prediction
 from protloom.mcp.server import create_app, create_server
 from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import ProviderUnavailableError, UniProtClient
 from protloom.schemas import ProteinQuery, Status
-from protloom.service import (
-    PredictionResponse,
-    ProtLoomService,
-    SnapshotRegistry,
-    align_changes,
-    run_prediction,
-)
+from protloom.service import ProtLoomService, align_changes
 from tests.conftest import ridge_scorer
 
 TOKEN = "t" * 40

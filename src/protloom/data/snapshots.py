@@ -16,6 +16,8 @@ import hashlib
 import json
 import re
 import shutil
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property
@@ -380,6 +382,30 @@ class Snapshot:
 
     def close(self) -> None:
         self.store.close()
+
+
+class SnapshotRegistry:
+    """Loads snapshots by ID with a small LRU cache; never mixes versions in a request."""
+
+    def __init__(self, root: Path, capacity: int = 2) -> None:
+        self.root = root
+        self.capacity = capacity
+        self._cache: OrderedDict[str, Snapshot] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def active_id(self) -> str | None:
+        return active_snapshot_id(self.root)
+
+    def get(self, snapshot_id: str) -> Snapshot:
+        with self._lock:
+            if snapshot_id in self._cache:
+                self._cache.move_to_end(snapshot_id)
+                return self._cache[snapshot_id]
+            snapshot = Snapshot(snapshot_path(self.root, snapshot_id))
+            self._cache[snapshot_id] = snapshot
+            while len(self._cache) > self.capacity:
+                self._cache.popitem(last=False)  # readers holding it keep their reference
+            return snapshot
 
 
 def _csr(data: np.lib.npyio.NpzFile, prefix: str, shape: tuple[int, ...]) -> sp.csr_matrix:

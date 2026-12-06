@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -13,7 +12,8 @@ import numpy as np
 from protloom.config import MethodConfig, SelectionPolicy
 from protloom.data.snapshots import Snapshot
 from protloom.engine.candidates import Candidate, generate_candidates
-from protloom.engine.context import build_pools, select_context, visible_for
+from protloom.engine.context import select_context
+from protloom.engine.context_pool import build_pools
 from protloom.engine.evidence import resolve_optional_evidence, structure_quality
 from protloom.engine.features import (
     PairInputs,
@@ -27,36 +27,18 @@ from protloom.engine.knowledge import (
     query_knowledge,
     similarity_scalar,
 )
-from protloom.engine.predictor import Scorer, propagate_scores
+from protloom.engine.predictor import Scorer
+from protloom.engine.ranking import rank_predictions
 from protloom.engine.request import RequestState
 from protloom.ontology import Aspect
 from protloom.schemas import (
-    OPTIONAL_SOURCES,
     AspectOutcome,
     AspectPredictions,
     CandidateOrigin,
     ChannelReport,
     ChannelStatus,
     ContextSummary,
-    EvidenceSummary,
-    Prediction,
-    PredictionEvidence,
-    SupportingNeighbor,
     sequence_sha256,
-)
-
-log = logging.getLogger(__name__)
-
-OPTIONAL_LIMITATIONS = {
-    CandidateOrigin.STRUCTURE: "Structural resemblance to annotated proteins (predicted "
-    "AlphaFold DB models); similar structure does not establish equivalent function.",
-    CandidateOrigin.GENERATIVE: "Experimental evidence from vetted generative research "
-    "artifacts; a hypothesis source, not an experimental annotation.",
-}
-
-LIMITATIONS = (
-    "Model score from a frozen tabular foundation model conditioned on reference examples; "
-    "not a calibrated probability or experimental evidence."
 )
 
 
@@ -120,14 +102,23 @@ class Engine:
 
     def excluded_rows(self, query: EngineQuery) -> np.ndarray:
         """Rows of the query's accession, identical sequences and explicit exclusions."""
-        snap = self.snapshot
+        return self._reference_rows(query)[0]
+
+    def _reference_rows(self, query: EngineQuery) -> tuple[np.ndarray, int | None]:
+        digest = sequence_sha256(query.sequence)
+        matches = self.snapshot.rows_with_sequence(digest)
         rows = set(map(int, query.exclude_rows))
-        rows |= set(snap.rows_with_sequence(sequence_sha256(query.sequence)))
+        rows.update(matches)
+        query_row = None
         if query.accession:
-            record = snap.store.protein_by_identifier(query.accession)
+            record = self.snapshot.store.protein_by_identifier(query.accession)
             if record is not None and record.vector_row is not None:
                 rows.add(record.vector_row)
-        return np.asarray(sorted(rows), dtype=np.int64)
+                if record.sequence_sha256 == digest:
+                    query_row = record.vector_row
+        elif len(matches) == 1:
+            query_row = matches[0]
+        return np.asarray(sorted(rows), dtype=np.int64), query_row
 
     def request_state(self, query: EngineQuery) -> RequestState:
         snap = self.snapshot
@@ -141,32 +132,20 @@ class Engine:
             retrospective=self.retrospective,
             generative_allowed=self.generative_allowed,
         )
+        excluded, query_row = self._reference_rows(query)
         return RequestState(
             snapshot=snap,
             method=self.method,
             query_vector=np.asarray(query.vector, dtype=np.float32),
             query_descriptor=descriptor,
-            excluded=self.excluded_rows(query),
+            excluded=excluded,
             knowledge=query_knowledge(snap.ontology, query.known),
             query_not=query.negated,
             taxon_id=query.taxon_id,
             seed=self.method.seed,
             optional=optional,
-            query_row=self._query_row(query),
+            query_row=query_row,
         )
-
-    def _query_row(self, query: EngineQuery) -> int | None:
-        """The query's own reference row, only if its sequence is identical (structures
-        are tied to an exact sequence)."""
-        if not query.accession:
-            matches = self.snapshot.rows_with_sequence(sequence_sha256(query.sequence))
-            return matches[0] if len(matches) == 1 else None
-        record = self.snapshot.store.protein_by_identifier(query.accession)
-        if record is None or record.vector_row is None:
-            return None
-        if record.sequence_sha256 != sequence_sha256(query.sequence):
-            return None
-        return record.vector_row
 
     def structure_weight(self, state: RequestState) -> float:
         """λ for the relevance blend: fixed weight, or weight × query structural quality."""
@@ -231,17 +210,20 @@ class Engine:
         state.candidate_origins.update(
             {c.go_id: sorted(o.value for o in c.origins) for c in candidates}
         )
-        category = state.knowledge.category(aspect)
-        cal = snap.manifest.calibration
-        k = knowledge_scalar(state.knowledge, aspect, cal.n_ref[aspect])
-        top = state.query_neighbors.similarities[0][0]
-        s = similarity_scalar(float(top), cal.similarity_low, cal.similarity_high)
         if not candidates:
             return AspectPredictions(
                 aspect=aspect,
                 outcome=AspectOutcome.NO_CANDIDATES,
                 message="No supported candidate terms in the reference.",
             )
+        category = state.knowledge.category(aspect)
+        calibration = snap.manifest.calibration
+        knowledge_strength = knowledge_scalar(state.knowledge, aspect, calibration.n_ref[aspect])
+        nearest_similarity = float(state.query_neighbors.similarities[0][0])
+        similarity_strength = similarity_scalar(
+            nearest_similarity, calibration.similarity_low, calibration.similarity_high
+        )
+        structural_weight = self.structure_weight(state)
         cand_cols = np.asarray([c.col for c in candidates], dtype=np.int64)
         query_inputs = compute_pair_inputs(
             state,
@@ -260,11 +242,11 @@ class Engine:
                 candidates,
                 rows,
                 policy,
-                k,
-                s,
-                category,
-                bag,
-                structure_weight=self.structure_weight(state),
+                k=knowledge_strength,
+                s=similarity_strength,
+                category=category,
+                bag=bag,
+                structure_weight=structural_weight,
             )
             n_pos = int(selection.y.sum())
             n_neg = int(len(selection.y) - n_pos)
@@ -275,8 +257,8 @@ class Engine:
                 positives=n_pos,
                 negatives=n_neg,
                 pool_rows=selection.pool_rows,
-                knowledge_scalar=round(k, 4),
-                similarity_scalar=round(s, 4),
+                knowledge_scalar=round(knowledge_strength, 4),
+                similarity_scalar=round(similarity_strength, 4),
                 knowledge_category=category.value,
                 candidates=len(candidates),
                 unsupported_candidates=0,
@@ -292,9 +274,10 @@ class Engine:
                     message=f"Context has {n_pos} positive and {n_neg} provisional negative "
                     f"rows; at least {cfg.min_rows_per_class} of each are required.",
                 )
-            visible = visible_for(
-                state, selection.rows, selection.cols, selection.y.astype(bool), aspect, category
-            )
+            visible = [
+                state.reference_visible(int(row), int(col), aspect, category)
+                for row, col in zip(selection.rows, selection.cols, strict=True)
+            ]
             x_context = pair_features(
                 compute_pair_inputs(state, aspect, selection.rows, selection.cols, visible)
             )
@@ -314,119 +297,8 @@ class Engine:
         return AspectPredictions(
             aspect=aspect,
             outcome=AspectOutcome.PREDICTED,
-            predictions=self._rank(state, prepared.candidates, raw, prepared.query_inputs, limit),
+            predictions=rank_predictions(
+                state, prepared.candidates, raw, prepared.query_inputs, limit
+            ),
             context=prepared.summary,
         )
-
-    def _rank(
-        self,
-        state: RequestState,
-        candidates: list[Candidate],
-        raw: np.ndarray,
-        inputs,
-        limit: int | None,
-    ) -> list[Prediction]:
-        snap = self.snapshot
-        raw_by_go = {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)}
-        if snap.taxonomy.available and state.taxon_id is not None:
-            raw_by_go = {
-                go: value
-                for go, value in raw_by_go.items()
-                if state.taxon_decision(go, state.taxon_id) != "incompatible"
-            }
-        final = propagate_scores(snap.ontology, raw_by_go)
-        order = sorted(
-            (i for i, candidate in enumerate(candidates) if candidate.go_id in final),
-            key=lambda i: (-final[candidates[i].go_id][0], candidates[i].go_id),
-        )
-        order = order[:limit] if limit else order
-        names = snap.store.term_names(candidates[i].go_id for i in order)
-        support_rows = self._supporting_neighbors(state, [candidates[i] for i in order])
-        eligible_counts = state.eligible_positive_counts(np.array([c.col for c in candidates]))
-        predictions = []
-        for rank, i in enumerate(order, start=1):
-            cand = candidates[i]
-            score, propagated = final[cand.go_id]
-            proto = inputs.proto_cos[i]
-            predictions.append(
-                Prediction(
-                    go_id=cand.go_id,
-                    name=names.get(cand.go_id, cand.go_id),
-                    aspect=snap.term_aspect[cand.col],
-                    score=round(score, 6),
-                    raw_score=round(raw_by_go[cand.go_id], 6),
-                    propagated=propagated,
-                    rank=rank,
-                    evidence=PredictionEvidence(
-                        origins=dict(cand.origins),
-                        eligible_positives=int(eligible_counts[i]),
-                        taxon_decision=state.taxon_decision(cand.go_id, state.taxon_id),
-                        neighbors=support_rows.get(cand.col, []),
-                        prototype_support=int(inputs.proto_support[i])
-                        if np.isfinite(proto)
-                        else None,
-                        prototype_similarity=round(float(proto), 4) if np.isfinite(proto) else None,
-                        related_known_term=cand.related_term,
-                        additional=[
-                            EvidenceSummary(
-                                source=record.source,
-                                score=round(record.score, 4),
-                                score_kind=record.score_kind,
-                                version=record.source_version,
-                                support=list(record.support),
-                                experimental=record.experimental,
-                                limitations=[OPTIONAL_LIMITATIONS[record.source]],
-                            )
-                            for origin, record in sorted(cand.evidence.items())
-                            if origin in OPTIONAL_SOURCES
-                        ],
-                    ),
-                    limitations=[LIMITATIONS],
-                )
-            )
-        return predictions
-
-    def _supporting_neighbors(
-        self, state: RequestState, candidates: list[Candidate], per_term: int = 3
-    ) -> dict[int, list[SupportingNeighbor]]:
-        """Nearest eligible reference proteins positive for each term, with the evidence
-        codes of their annotations that entail it. Observed support, not verification."""
-        snap = self.snapshot
-        rows = state.query_neighbors.rows[0]
-        sims = state.query_neighbors.similarities[0]
-        valid = rows >= 0
-        rows, sims = rows[valid], sims[valid]
-        if not rows.size or not candidates:
-            return {}
-        cols = np.asarray([c.col for c in candidates])
-        labels = snap.labels.propagated[rows][:, cols].toarray()
-        chosen: dict[int, list[tuple[int, float]]] = {}
-        for j, cand in enumerate(candidates):
-            hits = np.flatnonzero(labels[:, j])[:per_term]
-            chosen[cand.col] = [(int(rows[h]), float(sims[h])) for h in hits]
-        needed = sorted({r for v in chosen.values() for r, _ in v})
-        records = snap.store.proteins_by_rows(needed)
-        annotations = snap.store.annotations(r.protein_id for r in records.values())
-        by_protein: dict[int, list] = {}
-        for ann in annotations:
-            if ann.policy_positive:
-                by_protein.setdefault(ann.protein_id, []).append(ann)
-        out: dict[int, list[SupportingNeighbor]] = {}
-        for cand in candidates:
-            items = []
-            for row, sim in chosen[cand.col]:
-                record = records[row]
-                codes = sorted(
-                    {
-                        a.evidence_code
-                        for a in by_protein.get(record.protein_id, [])
-                        if snap.ontology.entails(a.go_id, cand.go_id)
-                    }
-                )
-                items.append(
-                    SupportingNeighbor(
-                        accession=record.accession, similarity=round(sim, 4), evidence_codes=codes
-                    )
-                )
-            out[cand.col] = items
-        return out

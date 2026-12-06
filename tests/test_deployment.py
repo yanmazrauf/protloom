@@ -11,17 +11,18 @@ from protloom.mcp.server import create_app
 
 pytest.importorskip("modal")
 MODULE = Path(__file__).resolve().parents[1] / "deployment" / "modal_app.py"
+OPERATIONS = MODULE.with_name("modal_operations.py")
 
 
-@pytest.fixture(scope="module")
-def modal_app():
-    spec = importlib.util.spec_from_file_location("modal_app", MODULE)
+def load_modal_module(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def test_costly_actions_require_explicit_budget_confirmation(modal_app):
+def test_costly_actions_require_explicit_budget_confirmation():
+    modal_operations = load_modal_module(OPERATIONS)
     assert {
         "download-models",
         "build-snapshot",
@@ -30,17 +31,19 @@ def test_costly_actions_require_explicit_budget_confirmation(modal_app):
         "smoke",
         "pilot",
         "evaluate",
-    } == modal_app.COSTLY
+    } == modal_operations.COSTLY
     with pytest.raises(SystemExit, match="confirm-budget"):
-        modal_app.main.info.raw_f(action="build-snapshot")
+        modal_operations.main.info.raw_f(action="build-snapshot")
 
 
-def test_names_and_scale_to_zero(modal_app):
+def test_names_and_scale_to_zero():
+    modal_app = load_modal_module(MODULE)
     assert modal_app.app.name == "protloom"
     assert modal_app.VOLUME_NAME == "protloom-data"
     source = MODULE.read_text()
     assert "min_containers=0" in source and "max_containers=1" in source
     assert "schedule=" not in source  # no automatic scheduled sync before approval
+    assert "modal_operations" not in source and "@app.local_entrypoint" not in source
 
 
 def test_production_refuses_unauthenticated_serving(tmp_path):

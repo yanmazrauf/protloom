@@ -7,6 +7,7 @@ validated embedding (they remain available for identity lookup and display).
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,15 +138,16 @@ _ANNOTATION_COLUMNS = (
 class ReferenceStore:
     """Read-only, parameterized access to ``biology.duckdb``.
 
-    DuckDB connections are not safe to share across threads; open one store per worker
-    thread or guard usage externally.
+    The shared connection is guarded until results have been fetched.
     """
 
     def __init__(self, path: Path) -> None:
         self._con = duckdb.connect(str(path), read_only=True)
+        self._lock = threading.Lock()
 
     def close(self) -> None:
-        self._con.close()
+        with self._lock:
+            self._con.close()
 
     def __enter__(self) -> ReferenceStore:
         return self
@@ -153,19 +155,23 @@ class ReferenceStore:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def _fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[tuple]:
+        with self._lock:
+            return self._con.execute(sql, list(params)).fetchall()
+
     def protein_by_identifier(self, identifier: str) -> ProteinRecord | None:
         """Exact match on canonical accession, else on a unique alias."""
         identifier = identifier.strip().upper()
-        rows = self._con.execute(
+        rows = self._fetch_all(
             f"SELECT {_PROTEIN_COLUMNS} FROM proteins WHERE canonical_accession = ?",
             [identifier],
-        ).fetchall()
+        )
         if not rows:
-            rows = self._con.execute(
+            rows = self._fetch_all(
                 f"SELECT DISTINCT {_PROTEIN_COLUMNS} FROM proteins "
                 "WHERE protein_id IN (SELECT protein_id FROM accession_aliases WHERE alias = ?)",
                 [identifier],
-            ).fetchall()
+            )
         return ProteinRecord(*rows[0]) if len(rows) == 1 else None
 
     def search(self, text: str, organism: str | None, limit: int) -> list[ProteinRecord]:
@@ -185,82 +191,75 @@ class ReferenceStore:
                 params.append(f"%{organism.lower()}%")
         sql += " ORDER BY canonical_accession LIMIT ?"
         params.append(limit)
-        return [ProteinRecord(*row) for row in self._con.execute(sql, params).fetchall()]
+        return [ProteinRecord(*row) for row in self._fetch_all(sql, params)]
 
     def proteins_by_rows(self, vector_rows: Sequence[int]) -> dict[int, ProteinRecord]:
         if not vector_rows:
             return {}
-        rows = self._con.execute(
+        rows = self._fetch_all(
             f"SELECT {_PROTEIN_COLUMNS} FROM proteins WHERE vector_row IN "
             "(SELECT unnest(?::INTEGER[]))",
             [list(map(int, vector_rows))],
-        ).fetchall()
+        )
         return {r[-1]: ProteinRecord(*r) for r in rows}
 
     def sequence(self, protein_id: int) -> str:
-        row = self._con.execute(
-            "SELECT sequence FROM proteins WHERE protein_id = ?", [protein_id]
-        ).fetchone()
-        if row is None:
+        rows = self._fetch_all("SELECT sequence FROM proteins WHERE protein_id = ?", [protein_id])
+        if not rows:
             raise KeyError(protein_id)
-        return row[0]
+        return rows[0][0]
 
     def annotations(self, protein_ids: Iterable[int]) -> list[AnnotationRecord]:
         ids = sorted({int(p) for p in protein_ids})
         if not ids:
             return []
-        rows = self._con.execute(
+        rows = self._fetch_all(
             f"SELECT {_ANNOTATION_COLUMNS} FROM annotations WHERE protein_id IN "
             "(SELECT unnest(?::INTEGER[])) ORDER BY protein_id, go_id, evidence_code",
             [ids],
-        ).fetchall()
+        )
         return [AnnotationRecord(*row) for row in rows]
 
     def term_names(self, go_ids: Iterable[str]) -> dict[str, str]:
         ids = sorted(set(go_ids))
         if not ids:
             return {}
-        rows = self._con.execute(
+        rows = self._fetch_all(
             "SELECT go_id, name FROM go_terms WHERE go_id IN (SELECT unnest(?::VARCHAR[]))",
             [ids],
-        ).fetchall()
+        )
         return dict(rows)
 
     def term_statistics(self) -> list[tuple[int, str, int, float, int | None]]:
         """``(term_index, aspect, positive_count, information_content, depth)`` rows."""
-        return self._con.execute(
+        return self._fetch_all(
             "SELECT term_index, aspect, positive_count, information_content, depth "
             "FROM function_statistics ORDER BY term_index"
-        ).fetchall()
+        )
 
     def row_taxa(self) -> dict[int, int | None]:
         return dict(
-            self._con.execute(
+            self._fetch_all(
                 "SELECT vector_row, organism_id FROM proteins WHERE vector_row IS NOT NULL"
-            ).fetchall()
+            )
         )
 
     def row_sequence_hashes(self) -> list[tuple[int, str]]:
-        return self._con.execute(
+        return self._fetch_all(
             "SELECT vector_row, sequence_sha256 FROM proteins "
             "WHERE vector_row IS NOT NULL ORDER BY vector_row"
-        ).fetchall()
-
-    def accession_hashes(self) -> dict[str, str]:
-        return dict(
-            self._con.execute(
-                "SELECT canonical_accession, sequence_sha256 FROM proteins"
-            ).fetchall()
         )
 
+    def accession_hashes(self) -> dict[str, str]:
+        return dict(self._fetch_all("SELECT canonical_accession, sequence_sha256 FROM proteins"))
+
     def dataset_versions(self) -> list[tuple[str, ...]]:
-        return self._con.execute(
+        return self._fetch_all(
             "SELECT artifact, release_id, source_url, retrieved_at, sha256 "
             "FROM dataset_versions ORDER BY artifact"
-        ).fetchall()
+        )
 
     def count(self, table: str) -> int:
         if table not in {"proteins", "annotations", "go_terms", "accession_aliases"}:
             raise ValueError(table)
-        row = self._con.execute(f"SELECT count(*) FROM {table}").fetchone()
-        return int(row[0]) if row else 0
+        return int(self._fetch_all(f"SELECT count(*) FROM {table}")[0][0])

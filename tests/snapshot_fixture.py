@@ -9,6 +9,7 @@ unused ``GO:99xxxxx`` range and the organism is labeled as synthetic.
 
 from __future__ import annotations
 
+import argparse
 import gzip
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import numpy as np
 
 from protloom.config import MethodConfig
 from protloom.data.preparation import BuildReport, SourceFiles, build_snapshot
-from protloom.data.snapshots import EncoderRecord, SnapshotKind, SourceRecord
+from protloom.data.snapshots import EncoderRecord, SnapshotKind, SourceRecord, publish
 from protloom.ontology import Aspect
 
 FIXTURE_ORGANISM = "Synthetic fixture organism"
@@ -262,3 +263,19 @@ def build_fixture_snapshot(
         method,
         cutoff=cutoff,
     )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--snapshot-id", default="synthetic-fixture")
+    parser.add_argument("--publish", action="store_true")
+    args = parser.parse_args()
+    snapshot, _ = build_fixture_snapshot(args.root, args.snapshot_id)
+    if args.publish:
+        publish(args.root, snapshot.name)
+    print(snapshot)
+
+
+if __name__ == "__main__":
+    main()

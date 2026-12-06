@@ -4,7 +4,6 @@ import socket
 import pytest
 
 from protloom.config import MethodConfig
-from protloom.data.synthetic import build_fixture_snapshot
 from protloom.ontology import Ontology
 from research.datasets.benchmark import (
     load_benchmark,
@@ -12,8 +11,35 @@ from research.datasets.benchmark import (
     mask_known,
 )
 from research.evaluation import evaluate_run, fmax_by_namespace, run_cafaeval
+from research.run_artifacts import RunArtifacts
 from research.runner import RunConfig, run
 from tests.conftest import ridge_scorer
+from tests.snapshot_fixture import build_fixture_snapshot
+
+
+def test_resume_discards_output_from_an_unfinished_prediction(tmp_path):
+    identity = {"snapshot": "fixture"}
+    artifacts = RunArtifacts(tmp_path, ["adaptive"], identity)
+    artifacts.record(
+        {"method": "adaptive", "protein": "committed", "status": "ok", "n": 1, "seconds": 0.2},
+        {"GO:0000001": 0.8},
+        {"GO:0000001": ["neighbor"]},
+    )
+    predicted = tmp_path / "predictions" / "adaptive.tsv"
+    candidates = tmp_path / "candidates" / "adaptive.tsv"
+    with predicted.open("a", encoding="utf-8") as handle:
+        handle.write("unfinished\tGO:0000002\t0.1")
+    with candidates.open("a", encoding="utf-8") as handle:
+        handle.write("unfinished\tGO:0000002\tneighbor\n")
+    with artifacts.progress.open("a", encoding="utf-8") as handle:
+        handle.write('{"method": "adaptive", "protein": "unfinished"')
+
+    resumed = RunArtifacts(tmp_path, ["adaptive"], identity)
+    assert resumed.completed == {("adaptive", "committed")}
+    assert predicted.read_text().splitlines() == ["committed\tGO:0000001\t0.800000"]
+    assert candidates.read_text().splitlines() == ["committed\tGO:0000001\tneighbor"]
+    assert len(resumed.progress.read_text().splitlines()) == 1
+
 
 TINY_OBO = """format-version: 1.2
 

@@ -1,6 +1,7 @@
 import gzip
 import json
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
 import numpy as np
@@ -23,8 +24,20 @@ from protloom.data.snapshots import (
     rollback,
     verify_checksums,
 )
-from protloom.data.synthetic import build_fixture_snapshot, fixture_accession
 from protloom.data.vectors import InvalidVectorError, VectorIndex, build_index, normalize_vectors
+from tests.snapshot_fixture import build_fixture_snapshot, fixture_accession
+
+
+def test_shared_reference_store_serves_concurrent_lookups(snapshot):
+    def read(accession):
+        record = snapshot.store.protein_by_identifier(accession)
+        assert record is not None and record.accession == accession
+        assert len(snapshot.store.sequence(record.protein_id)) == record.length
+        return record.accession
+
+    accessions = [fixture_accession(index) for index in range(20, 55)] * 3
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        assert list(executor.map(read, accessions)) == accessions
 
 
 def test_uniprot_header_parsing():
@@ -286,7 +299,7 @@ def test_fasta_iterator_handles_wrapped_sequences(tmp_path):
 
 def test_build_fails_clearly_when_no_annotations_match(tmp_path):
     from protloom.data.preparation import SourceFiles, build_snapshot
-    from protloom.data.synthetic import FIXTURE_ENCODER, write_fixture_sources
+    from tests.snapshot_fixture import FIXTURE_ENCODER, write_fixture_sources
 
     sources = write_fixture_sources(tmp_path / "src")
     with gzip.open(sources.gaf[0], "rt") as handle:

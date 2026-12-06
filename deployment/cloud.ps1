@@ -68,7 +68,7 @@ function Should-Run([string]$Stage) {
 
 function Invoke-Modal([string]$Name, [string]$Arguments) {
     $out = "data/cloud/" + $Name + ".json"
-    Invoke-Logged $Name ("uv run modal run deployment/modal_app.py " + $Arguments +
+    Invoke-Logged $Name ("uv run modal run deployment/modal_operations.py " + $Arguments +
         " --confirm-budget --out " + $out) | Out-Null
 }
 
@@ -172,12 +172,7 @@ if (Should-Run "deploy") {
         " PROTLOOM_PREDICTION_ENABLED=1 --force >NUL 2>&1")
     if ($LASTEXITCODE -ne 0) { throw "Step failed: secret update" }
     Write-Log "`n== secret updated: prediction enabled"
-    $env:PROTLOOM_SERVING_ONLY = "1"
-    try {
-        Invoke-Logged "deploy" "uv run modal deploy deployment/modal_app.py" | Out-Null
-    } finally {
-        Remove-Item Env:PROTLOOM_SERVING_ONLY
-    }
+    Invoke-Logged "deploy" "uv run modal deploy deployment/modal_app.py" | Out-Null
     $url = (Select-String -Path $Log -Pattern "https://[a-z0-9-]+--protloom-mcp(?!-dev)[a-z0-9.-]*\.modal\.run" |
         Select-Object -Last 1).Matches.Value
     if (-not $url) { throw "Could not find the endpoint URL in the deploy output" }

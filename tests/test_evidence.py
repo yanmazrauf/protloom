@@ -287,7 +287,8 @@ def test_structure_weight_blend_fixed_vs_adaptive(snapshot):
         0.6 * 0.95 * 0.8
     )
     from protloom.engine.candidates import generate_candidates
-    from protloom.engine.context import build_pools, select_context
+    from protloom.engine.context import select_context
+    from protloom.engine.context_pool import build_pools
 
     cands = generate_candidates(state, Aspect.MF).candidates
     pool = build_pools(state, Aspect.MF, cands)
@@ -434,7 +435,8 @@ def test_generative_evidence_is_never_a_label(snapshot):
     )
     state = engine.request_state(query)
     prepared = engine.prepare_aspect(state, Aspect.MF, SelectionPolicy.ADAPTIVE)
-    from protloom.engine.context import build_pools, select_context
+    from protloom.engine.context import select_context
+    from protloom.engine.context_pool import build_pools
 
     sel = select_context(
         state,

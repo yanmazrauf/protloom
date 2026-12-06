@@ -2,11 +2,9 @@
 
 Sources: reviewed UniProtKB/Swiss-Prot FASTA, GO annotation files (GAF 2.x), the
 ``go-basic.obo`` ontology and published per-protein ProtT5 embeddings (UniProt HDF5).
-The same code path builds the deterministic synthetic fixture (``fixture`` command).
 
 Usage (developer commands)::
 
-    uv run python -m protloom.data.preparation fixture --root data/reference --publish
     uv run python -m protloom.data.preparation download --dest data/sources --subset yeast
     uv run python -m protloom.data.preparation files --root data/reference --sources data/sources
 """
@@ -893,10 +891,6 @@ def main(argv: list[str] | None = None) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    fixture = sub.add_parser("fixture", help="Build the deterministic synthetic fixture snapshot")
-    fixture.add_argument("--root", type=Path, required=True)
-    fixture.add_argument("--snapshot-id", default="synthetic-fixture")
-    fixture.add_argument("--publish", action="store_true")
     dl = sub.add_parser("download", help="Download official source files (network required)")
     dl.add_argument("--dest", type=Path, required=True)
     dl.add_argument("--subset", choices=sorted(SUBSETS), default="yeast")
@@ -916,48 +910,43 @@ def main(argv: list[str] | None = None) -> None:
         download_sources(args.dest, args.subset)
         return
     method = MethodConfig()
-    if args.command == "fixture":
-        from protloom.data.synthetic import build_fixture_snapshot
-
-        path, _ = build_fixture_snapshot(args.root, args.snapshot_id, method)
-    else:
-        provenance = json.loads((args.sources / "sources.json").read_text(encoding="utf-8"))
-        release = uniprot_release(args.sources / SOURCE_FILES["reldate"]) or "unknown"
-        records = [
-            SourceRecord(
-                name=f["name"],
-                url=f["url"],
-                sha256=f["sha256"],
-                retrieved_at=f["retrieved_at"],
-                release=release if f["name"] in {"fasta", "embeddings"} else None,
-            )
-            for f in provenance["files"]
-        ]
-        sources = SourceFiles(
-            fasta=args.sources / SOURCE_FILES["fasta"],
-            gaf=[args.sources / SOURCE_FILES["gaf"]],
-            obo=args.sources / SOURCE_FILES["obo"],
-            records=records,
-            uniprot_release=release,
+    provenance = json.loads((args.sources / "sources.json").read_text(encoding="utf-8"))
+    release = uniprot_release(args.sources / SOURCE_FILES["reldate"]) or "unknown"
+    records = [
+        SourceRecord(
+            name=f["name"],
+            url=f["url"],
+            sha256=f["sha256"],
+            retrieved_at=f["retrieved_at"],
+            release=release if f["name"] in {"fasta", "embeddings"} else None,
         )
-        h5 = H5Embeddings(args.sources / SOURCE_FILES["embeddings"])
-        encoder = EncoderRecord(
-            name="UniProt per-protein ProtT5-XL-U50 embeddings",
-            revision=release,
-            fingerprint=PUBLISHED_FINGERPRINT,
-            compatibility="unverified: run protloom.providers.prott5 compat check",
-        )
-        path, report = build_snapshot(
-            args.root,
-            args.snapshot_id or _snapshot_id(args.kind),
-            args.kind,
-            sources,
-            lambda recs: h5.rows(r.accession for r in recs),
-            encoder,
-            method,
-            cutoff=args.cutoff,
-        )
-        log.info("build report: %s", report)
+        for f in provenance["files"]
+    ]
+    sources = SourceFiles(
+        fasta=args.sources / SOURCE_FILES["fasta"],
+        gaf=[args.sources / SOURCE_FILES["gaf"]],
+        obo=args.sources / SOURCE_FILES["obo"],
+        records=records,
+        uniprot_release=release,
+    )
+    h5 = H5Embeddings(args.sources / SOURCE_FILES["embeddings"])
+    encoder = EncoderRecord(
+        name="UniProt per-protein ProtT5-XL-U50 embeddings",
+        revision=release,
+        fingerprint=PUBLISHED_FINGERPRINT,
+        compatibility="unverified: run protloom.providers.prott5 compat check",
+    )
+    path, report = build_snapshot(
+        args.root,
+        args.snapshot_id or _snapshot_id(args.kind),
+        args.kind,
+        sources,
+        lambda recs: h5.rows(r.accession for r in recs),
+        encoder,
+        method,
+        cutoff=args.cutoff,
+    )
+    log.info("build report: %s", report)
     log.info("snapshot written to %s", path)
     if args.publish:
         publish(args.root, path.name)

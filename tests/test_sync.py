@@ -8,7 +8,7 @@ from protloom.config import MethodConfig
 from protloom.data.preparation import PUBLISHED_FINGERPRINT, iter_fasta
 from protloom.data.snapshots import Snapshot, SnapshotError, active_snapshot_id, snapshot_path
 from protloom.data.sync import apply_update, plan_update, previous_vectors
-from protloom.data.synthetic import fixture_accession, write_fixture_sources
+from tests.snapshot_fixture import fixture_accession, write_fixture_sources
 
 
 @pytest.fixture

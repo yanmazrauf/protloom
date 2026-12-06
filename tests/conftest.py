@@ -9,7 +9,7 @@ import pytest
 
 from protloom.config import MethodConfig
 from protloom.data.snapshots import Snapshot, publish
-from protloom.data.synthetic import build_fixture_snapshot
+from tests.snapshot_fixture import build_fixture_snapshot
 
 
 def ridge_scorer(x_context: np.ndarray, y_context: np.ndarray, x_query: np.ndarray) -> np.ndarray:
