@@ -193,3 +193,35 @@ assumptions or tokens. User sequences are never sent to UniProt or QuickGO. They
 processed on Modal, and the AI host and Modal may retain inputs and outputs under their
 own policies. Check Modal's current log and function-input retention before making any
 privacy claim.
+
+## Local prediction setup
+
+From the repository root, install the model dependencies and fetch the pinned TabICLv2
+checkpoint. The downloader verifies the checkpoint checksum.
+
+```powershell
+uv sync --extra model
+uv run python -c "from pathlib import Path; from protloom.config import MethodConfig; from protloom.engine.predictor import download_checkpoint; model = MethodConfig().model; download_checkpoint(Path('models'), model.checkpoint, model.checkpoint_sha256)"
+```
+
+Use an existing real snapshot or prepare a small yeast reference. The download still
+retrieves the reviewed Swiss-Prot embedding file and selects the yeast accessions from it.
+
+```powershell
+uv run python -m protloom.data.preparation download --dest data/sources --subset yeast
+uv run python -m protloom.data.preparation files --root data/local-reference --sources data/sources --publish
+```
+
+Set the reference root to the directory containing the snapshot's `active_version.json`.
+Keep live lookups off to use the pinned reference throughout the session.
+
+```powershell
+$env:PROTLOOM_REFERENCE_ROOT = "data/local-reference"
+$env:PROTLOOM_MODEL_DIR = "models"
+$env:PROTLOOM_LIVE_PROVIDERS = "0"
+$env:PROTLOOM_PREDICTION_ENABLED = "1"
+uv run --extra model python -m protloom.mcp.server
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp` and use an accession with a stored
+embedding in the active snapshot.
