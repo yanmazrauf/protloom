@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 214" role="img">
-<title>Adaptive minus fixed Fmax with paired 95% bootstrap intervals</title>
+<title>adaptive minus fixed with paired 95% bootstrap intervals</title>
 <rect width="840" height="214" rx="10" fill="#f6f9fc"/>
 <g font-family="Arial,sans-serif" font-size="16" fill="#14324b">
-<text x="22" y="30" font-weight="bold">GO aspect</text>
+<text x="22" y="30" font-weight="bold">Aspect / metric</text>
 <text x="180" y="30">Favors fixed</text>
 <text x="540" y="30" text-anchor="end">Favors adaptive</text>
-<text x="590" y="30" font-weight="bold">Fmax difference (95% CI)</text>
+<text x="590" y="30" font-weight="bold">Difference (95% CI)</text>
 <path d="M20 43H820" stroke="#b1bcc8"/>
 <path d="M180.0 49V176" stroke="#dce4ec"/>
 <text x="180.0" y="198" text-anchor="middle">-0.1</text>
@@ -13,15 +13,15 @@
 <text x="360.0" y="198" text-anchor="middle">0</text>
 <path d="M540.0 49V176" stroke="#dce4ec"/>
 <text x="540.0" y="198" text-anchor="middle">0.1</text>
-<text x="22" y="75">MF</text>
+<text x="22" y="75">MF  Fmax</text>
 <path d="M321.55 70H480.15" stroke="#00756e" stroke-width="3"/>
 <circle cx="387.23" cy="70" r="6" fill="#00756e"/>
 <text x="590" y="75">+0.0151 [-0.0214, +0.0668]</text>
-<text x="22" y="117">BP</text>
+<text x="22" y="117">BP  Fmax</text>
 <path d="M291.31 112H497.57" stroke="#00756e" stroke-width="3"/>
 <circle cx="399.22" cy="112" r="6" fill="#00756e"/>
 <text x="590" y="117">+0.0218 [-0.0382, +0.0764]</text>
-<text x="22" y="159">CC</text>
+<text x="22" y="159">CC  Fmax</text>
 <path d="M250.85 154H456.16" stroke="#00756e" stroke-width="3"/>
 <circle cx="359.57" cy="154" r="6" fill="#00756e"/>
 <text x="590" y="159">-0.0002 [-0.0606, +0.0534]</text>

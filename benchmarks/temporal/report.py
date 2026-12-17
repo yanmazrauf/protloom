@@ -10,6 +10,7 @@ import numpy as np
 from cafaeval.parser import gt_exclude_parser, gt_parser, obo_parser, pred_parser
 
 from benchmarks.metrics import average_precision, curves, fmax, interval, resample_weights
+from benchmarks.plot import effect_plot
 from protloom.data.preparation import iter_gaf
 from protloom.data.snapshots import sha256_file
 from protloom.ontology import Aspect, is_policy_positive
@@ -25,6 +26,10 @@ def validate(cfg):
     identity = json.loads((cfg.output / "run-identity.json").read_text())
     if run["method_fingerprint"] != settings().fingerprint() or run["model_error"]:
         raise ValueError("Production model mismatch")
+    if identity["arm_methods"].get("adaptive") != run["method_fingerprint"]:
+        raise ValueError("Prediction settings differ from the reported method")
+    if identity["source_sha256"] != run["source_sha256"]:
+        raise ValueError("Prediction code differs from the run manifest")
     if sha256_file(SNAPSHOT / "manifest.json") != identity["snapshot"]:
         raise ValueError("Snapshot changed after prediction")
     for path in (cfg.targets, cfg.known, cfg.ground_truth):
@@ -60,34 +65,14 @@ def largest_sources():
     return {a: max(group.items(), key=lambda x: (len(x[1]), x[0])) for a, group in groups.items()}
 
 
-def diagnose(aspect, model, neighbors, truth, weights):
-    """Post hoc comparison on the same propagated and masked score matrices."""
-    hits = truth & (model > 0)
-    extra = truth & ~hits & (neighbors > 0)
-    combined = (model + neighbors) / 2
-    ap = np.array([average_precision(s, t) for s, t in zip(combined, truth, strict=True)])
-    contrasts = []
-    for scores in (neighbors, model):
-        baseline = np.array([average_precision(s, t) for s, t in zip(scores, truth, strict=True)])
-        contrasts.extend(interval(weights @ (ap - baseline) / weights.sum(1)))
-    values = curves(combined, truth)
-    return [
-        aspect.value,
-        len(truth),
-        truth.sum(),
-        hits.sum(),
-        (~hits.any(axis=1)).sum(),
-        extra.sum(),
-        round((hits.sum(axis=1) / truth.sum(axis=1)).mean(), 5),
-        round(fmax(values, np.ones((1, len(truth))))[0], 5),
-        round(ap.mean(), 5),
-        *contrasts,
-    ]
+def hit_counts(scores, truth):
+    """Count recovered protein-term pairs and targets with no recovered terms."""
+    hits = truth & (scores > 0)
+    return hits.sum(), (~hits.any(axis=1)).sum()
 
 
-def summarize(aspect, graphs, proteins, source):
+def summarize(aspect, graphs, proteins, source, run):
     cfg = config(aspect)
-    run = validate(cfg)
     gt = gt_parser(cfg.ground_truth, graphs)
     (ns,) = gt
     excluded = gt_exclude_parser(cfg.known, gt, graphs)[ns].matrix
@@ -108,7 +93,6 @@ def summarize(aspect, graphs, proteins, source):
         json.loads(line) for line in (cfg.output / "progress.jsonl").read_text().splitlines()
     ]
     estimates, samples, by_species = {}, {}, {}
-    matrices = {}
     rows = []
     for name, label in NAMES.items():
         method = [e for e in entries if e["method"] == name]
@@ -119,8 +103,6 @@ def summarize(aspect, graphs, proteins, source):
         file = cfg.output / "predictions" / f"{name}.tsv"
         scores = pred_parser(file, graphs, gt, "fill")[ns].matrix
         scores[~allowed] = 0
-        if name in {"adaptive", "knn"}:
-            matrices[name] = scores
         values = curves(scores, truth)
         estimates[name] = fmax(values, np.ones((1, len(ids))))[0]
         sensitivity.append(round(fmax(values, remaining[None, :].astype(float))[0], 5))
@@ -135,6 +117,7 @@ def summarize(aspect, graphs, proteins, source):
                 label,
                 len(ids),
                 truth.sum(),
+                *hit_counts(scores, truth),
                 round(estimates[name], 5),
                 *interval(samples[name]),
                 round(ap.mean(), 5),
@@ -159,8 +142,7 @@ def summarize(aspect, graphs, proteins, source):
                     *[round(ap[mask].mean(), 5) for ap in by_species.values()],
                 ]
             )
-    diagnostic = diagnose(aspect, matrices["adaptive"], matrices["knn"], truth, weights)
-    return rows, paired, species, sensitivity, diagnostic
+    return rows, paired, species, sensitivity
 
 
 def main():
@@ -175,31 +157,34 @@ def main():
                 "SELECT canonical_accession, organism_id, sequence_sha256 FROM proteins"
             ).fetchall()
         }
+    runs = [validate(config(a)) for a in Aspect]
+    if len({r["source_sha256"] for r in runs}) != 1:
+        raise ValueError("Mixed prediction code")
     sources = largest_sources()
     graphs = obo_parser(SNAPSHOT / "go-basic.obo", orphans=False)
     scores, contrasts, species, sensitivity = [], [], [], []
-    diagnostics = []
-    for aspect in Aspect:
-        rows, paired, groups, reduced, diagnostic = summarize(
-            aspect, graphs, proteins, sources[aspect]
-        )
-        diagnostics.append(diagnostic)
+    for aspect, run in zip(Aspect, runs, strict=True):
+        rows, paired, groups, reduced = summarize(aspect, graphs, proteins, sources[aspect], run)
         sensitivity.append(reduced)
         scores.extend(rows)
         contrasts.append(paired)
         species.extend(groups)
+    effect_plot(
+        HERE / "effects.svg",
+        [
+            (f"{aspect}  {metric}", *row[start : start + 3])
+            for metric, start in [("Fmax", 0), ("MAP", 3)]
+            for aspect, *row in contrasts
+        ],
+        "10-NN",
+        "ProtLoom",
+    )
     for name, rows, header in [
         (
             "scores",
             scores,
-            "aspect method targets positives fmax low high map coverage timed median_s p95_s",
-        ),
-        (
-            "diagnostics",
-            diagnostics,
-            "aspect targets positives returned no_hit extra_knn map_ceiling "
-            "blend_fmax blend_map blend_vs_knn_map_low blend_vs_knn_map_high "
-            "blend_vs_model_map_low blend_vs_model_map_high",
+            "aspect method targets positives hits no_hit_targets fmax fmax_low fmax_high "
+            "map coverage timed median_s p95_s",
         ),
         ("paired", contrasts, "aspect fmax_delta fmax_low fmax_high map_delta map_low map_high"),
         ("species", species, "aspect organism targets protloom_map knn_map frequency_map"),
@@ -209,9 +194,6 @@ def main():
             writer = csv.writer(handle, lineterminator="\n")
             writer.writerow(header.split())
             writer.writerows(rows)
-    runs = [validate(config(a)) for a in Aspect]
-    if len({r["source_sha256"] for r in runs}) != 1:
-        raise ValueError("Mixed prediction code")
     record = dict(
         cutoff=CUTOFF,
         end=END,
@@ -227,7 +209,7 @@ def main():
             config(a).targets,
             config(a).known,
             config(a).ground_truth,
-            *sorted((config(a).output / "predictions").glob("*.tsv")),
+            *(config(a).output / "predictions" / f"{name}.tsv" for name in sorted(NAMES)),
         ]
     }
     (HERE / "manifest.json").write_text(json.dumps(record, indent=2) + "\n")

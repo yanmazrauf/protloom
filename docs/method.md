@@ -1,10 +1,12 @@
 # Prediction method
 
 The MCP service and research runner share the engine in `src/protloom/engine`.
-The [method configuration](../configs/method.toml) contains the defaults. Tune these
-settings on validation data and freeze them before held-out evaluation.
+The [production settings](../configs/method.toml) define a single prediction method.
+For each GO aspect, it selects reference examples according to the query's
+annotations and sequence similarity. The eight TabICLv2 estimators use the
+same examples and candidate terms.
 
-## Flow (`engine/pipeline.py`)
+## Prediction workflow
 
 1. **Request state** (`engine/request.py`). Each request pins one snapshot. *Excluded
    rows* are the query accession, every reference protein with an identical sequence, and
@@ -39,12 +41,11 @@ settings on validation data and freeze them before held-out evaluation.
    pool, rows are ranked by `R = w_s·S + w_a·A + w_f·F + w_e·E` with deterministic hash
    tie-breaks. Caps apply: at most 16 rows per protein (shared by identical sequences) and
    at most max(4, ⌈2B/|C|⌉) rows per term. A default 1:1 positive:negative target is
-   backfilled across pools, and shortages are logged. Policy weights:
-   - *adaptive*: pool weights `[0.2+0.8s, 0.9k, 0.4+0.7(1−s)]` with a 10% floor on the
-     function pool; relevance weights `normalize([pool weights…, 0.3])`.
-   - *function_conditioned*: equal pool and relevance weights, independent of k and s.
-   - *fixed*: seeded random, class-stratified sample from the union of pools.
-   - *nearest*: sequence pool ranked by S.
+   backfilled across pools, and shortages are logged. The adaptive pool weights are
+   `[0.2 + 0.8s, 0.9k, 0.4 + 0.7(1 − s)]`. The function pool has a 10% minimum
+   share. Relevance weights normalize the three pool weights and an evidence
+   weight of 0.3. S measures sequence similarity, A measures overlap in visible
+   GO terms, F measures candidate suitability and E represents label evidence.
 6. **Features** (`engine/features.py`). There are 53 protein descriptors (log length, 20
    amino-acid fractions, 32 PCA components fitted on reference vectors only) and 22 pair
    features: neighborhood, function, visible-knowledge and missingness flags. The builder
@@ -105,7 +106,7 @@ Reciprocal rank fusion combines the ranked lists within candidate limits.
     blended as `R' = (1 - λ) R + λ T`; rows without structure keep `R`. In `fixed`
     integration `λ = weight`; in `adaptive` integration `λ = weight × q`, where `q` is the
     mean of the query's top-5 structure scores. The weight defaults to 0 (disabled) and
-    the pilot value 0.3 is provisional, not tuned.
+    the temporal evaluation uses no structural evidence.
 - **Generative enrichment** is experimental and off by default at two levels: the server
   flag `PROTLOOM_GENERATIVE_ENRICHMENT` (capability) and the per-request
   `generative_enrichment` toggle. It reads a vetted catalog of per-GO vectors in the
@@ -123,26 +124,18 @@ Reciprocal rank fusion combines the ranked lists within candidate limits.
 
 ## Research evaluation
 
-See [Evaluation](evaluation.md) for the metrics, retrospective checks and synthetic
-example. Both the service and the research runner use the same feature builder.
+The [evaluation guide](evaluation.md) separates the temporal study from the
+CAFA5 ablation. Research controls change example selection to isolate its
+contribution. Both the service and the research runner use the same feature builder.
 
 ## Implementation boundaries
 
-- **Prototype availability.** Holding out context proteins can leave rare terms below the
-  minimum prototype support. Report the share of query candidates with a missing prototype
-  by GO aspect and reference support in the yeast pilot.
-- **Residual asymmetry.** A positive reference row loses at least one asserted
-  annotation, the hidden target, so its visible count is slightly lower than a comparable
-  negative's. This mirrors the temporal setting, but it should be checked in the pilot, for
-  example by comparing feature distributions by class.
+- **Prototype availability.** Holding out context proteins can leave rare terms
+  below the minimum support required to compute a prototype.
+- **Residual asymmetry.** Hiding an asserted target can leave a positive example
+  with fewer visible annotations than a comparable unlabeled example.
 - **Annotation display.** Live annotations come from QuickGO. Isoform accessions are not
   resolved automatically; users provide the isoform sequence instead.
-- **Selector comparisons.** The standard configuration retains the adaptive `legacy`
-  selector pending a held-out comparison with shared target statistics. The `coverage` arm scores a bounded pool
-  by relevance, maximum nonnegative embedding cosine to selected proteins, and
-  diminishing coverage of candidate/label strata. A row with multiple source memberships
-  consumes one quota. The `mmr`, `adaptive_redundancy` and `fixed_coverage` controls
-  use the same pool. No held-out accuracy benefit has been established.
 - **Taxon checks.** During preparation or sync, place pinned computed GO constraints,
   GO taxon groupings, NCBI nodes.dmp and merged.dmp alongside go-basic.obo.
   `taxonomy-sources.json` maps each full filename to its HTTPS source URL (`url`),

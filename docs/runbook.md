@@ -202,6 +202,44 @@ processed on Modal, and the AI host and Modal may retain inputs and outputs unde
 own policies. Check Modal's current log and function-input retention before making any
 privacy claim.
 
+## Local demo
+
+This example uses synthetic data and runs without model weights or live lookups.
+Install Python 3.12, [uv](https://docs.astral.sh/uv/) and Node.js 22.13 or later
+with npm. From the repository root, build the view and prepare the demo data.
+
+```sh
+uv sync --frozen
+npm --prefix ui ci
+npm --prefix ui run build
+uv run python -m tests.snapshot_fixture --root data/demo-reference --publish
+```
+
+Start the MCP server in the same directory.
+
+**PowerShell** (use `npm.cmd` above if PowerShell blocks `npm`)
+
+```powershell
+$env:PROTLOOM_REFERENCE_ROOT = "data/demo-reference"
+$env:PROTLOOM_LIVE_PROVIDERS = "0"
+uv run python -m protloom.mcp.server
+```
+
+**macOS or Linux**
+
+```sh
+PROTLOOM_REFERENCE_ROOT=data/demo-reference PROTLOOM_LIVE_PROVIDERS=0 uv run python -m protloom.mcp.server
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp`. Call `analyze_protein`
+with the following arguments to inspect a synthetic record.
+
+```json
+{ "accession": "X0S000" }
+```
+
+For predictions, continue with the model and reference setup below.
+
 ## Local prediction setup
 
 From the repository root, install the model dependencies and fetch the pinned TabICLv2

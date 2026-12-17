@@ -10,6 +10,7 @@ from cafaeval.parser import gt_exclude_parser, gt_parser, obo_parser, pred_parse
 
 from benchmarks.cafa5.score import EXTERNAL
 from benchmarks.metrics import average_precision, curves, fmax, interval, resample_weights
+from benchmarks.plot import effect_plot
 from protloom.data.snapshots import sha256_file
 from protloom.ontology import Aspect
 from research.cafa5 import OUTPUT, PILOTS, ROOT, SIZE, SNAPSHOT, config
@@ -121,53 +122,17 @@ def summarize(aspect, graphs):
     return rows, differences
 
 
-def effect_plot(results):
-    """Show the three paired primary contrasts on one symmetric scale."""
-    rows = [
-        (aspect, delta, low, high)
-        for _, contrasts in results
-        for aspect, other, metric, delta, low, high in contrasts
-        if other == "fixed" and metric == "Fmax"
-    ]
-    bound = max(0.05, np.ceil(max(abs(v) for row in rows for v in row[2:]) * 20) / 20)
-
-    def x(value):
-        return round(360 + value / bound * 180, 2)
-
-    chart = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 214" role="img">',
-        "<title>Adaptive minus fixed Fmax with paired 95% bootstrap intervals</title>",
-        '<rect width="840" height="214" rx="10" fill="#f6f9fc"/>',
-        '<g font-family="Arial,sans-serif" font-size="16" fill="#14324b">',
-        '<text x="22" y="30" font-weight="bold">GO aspect</text>',
-        '<text x="180" y="30">Favors fixed</text>',
-        '<text x="540" y="30" text-anchor="end">Favors adaptive</text>',
-        '<text x="590" y="30" font-weight="bold">Fmax difference (95% CI)</text>',
-        '<path d="M20 43H820" stroke="#b1bcc8"/>',
-    ]
-    for value in [-bound, 0, bound]:
-        color = "#526479" if value == 0 else "#dce4ec"
-        chart.append(f'<path d="M{x(value)} 49V176" stroke="{color}"/>')
-        chart.append(f'<text x="{x(value)}" y="198" text-anchor="middle">{value:g}</text>')
-    for i, (aspect, point, low, high) in enumerate(rows):
-        y = 70 + i * 42
-        chart.extend(
-            [
-                f'<text x="22" y="{y + 5}">{aspect}</text>',
-                f'<path d="M{x(low)} {y}H{x(high)}" stroke="#00756e" stroke-width="3"/>',
-                f'<circle cx="{x(point)}" cy="{y}" r="6" fill="#00756e"/>',
-                f'<text x="590" y="{y + 5}">{point:+.4f} [{low:+.4f}, {high:+.4f}]</text>',
-            ]
-        )
-    chart.append("</g></svg>")
-    (DEST / "effects.svg").write_text("\n".join(chart) + "\n", encoding="ascii")
-
-
 def main():
     graphs = obo_parser(ROOT / "go-basic.obo", ia_file=ROOT / "IA_t0.tsv", orphans=False)
     graphs = update_toi(graphs, OUTPUT / "BP/toi.tsv")
     results = [summarize(a, graphs) for a in Aspect]
-    effect_plot(results)
+    effects = [
+        (f"{aspect}  Fmax", delta, low, high)
+        for _, contrasts in results
+        for aspect, other, metric, delta, low, high in contrasts
+        if other == "fixed" and metric == "Fmax"
+    ]
+    effect_plot(DEST / "effects.svg", effects, "fixed", "adaptive")
     snapshot = json.loads((SNAPSHOT / "manifest.json").read_text())
     runs = {a.value: json.loads((config(a).output / "run.json").read_text()) for a in Aspect}
     provenance = {

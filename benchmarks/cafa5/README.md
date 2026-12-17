@@ -1,9 +1,13 @@
-# CAFA5 partial-knowledge benchmark
+# CAFA5 ablation of example selection
 
-**Question.** Does query-adaptive example selection improve ranking over seeded,
-class-stratified selection when the model, feature builder, candidate terms and
-context budget are held constant? The primary comparison is adaptive versus fixed
-TabICL within each GO aspect. Comparisons with other methods are descriptive.
+This supplementary experiment isolates the effect of selecting examples for
+each query. It uses one TabICLv2 estimator on a retrospective yeast subset.
+The [main study](../temporal) evaluates the eight-estimator production method.
+
+The control draws a seeded, class-stratified sample from the same reference
+pools. The model, feature builder, candidate terms and context budget remain
+constant. The tables label this control **fixed** and the query-dependent
+selection rule **adaptive**. Comparisons with external methods are descriptive.
 
 ## Findings
 
