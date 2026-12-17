@@ -4,7 +4,8 @@ The MCP service and research runner share the engine in `src/protloom/engine`.
 The [production settings](../configs/method.toml) define a single prediction method.
 For each GO aspect, it selects reference examples according to the query's
 annotations and sequence similarity. The eight TabICLv2 estimators use the
-same examples and candidate terms.
+same examples and candidate terms. The final ranking gives equal weight to
+TabICLv2 and label transfer from the ten closest ProtT5 neighbors.
 
 ## Prediction workflow
 
@@ -54,12 +55,39 @@ same examples and candidate terms.
 7. **Prediction** (`engine/predictor.py`). Candidate terms for one aspect are scored
    together using the selected context rows. The official `TabICLClassifier` is created
    fresh per fit. The scorer reuses the digest-verified weights within a worker and
-   discards fit-specific preprocessing after each call. The raw score is the probability
-   of class `1`, located through `classes_`. PU bagging (`pu_bags`) averages independent
-   unlabeled subsamples. Scores propagate to scored ancestors as the maximum of their
-   descendants. Results retain the raw score and flag propagation. Model scores rank
-   candidates and are uncalibrated. The research evaluator can choose a release threshold
-   on a separate development run and measure its precision and coverage on the holdout.
+   discards fit-specific preprocessing after each call. The positive class is
+   identified through `classes_`. The default uses one context sample.
+8. **Label transfer and ranking** ([ranking.py](../src/protloom/engine/ranking.py)).
+   Before truncation, the engine takes the union of the TabICLv2 candidates and
+   eligible terms supported by the ten closest reference proteins. A term can
+   therefore appear even when it missed the 128-term model shortlist.
+   The same exclusions for known terms, negative assertions and incompatible
+   taxa apply. The engine abstains when it cannot construct a valid context.
+
+### Score definition
+
+Let $N_{10}(q)$ be the ten closest eligible reference proteins, $w_i$ the
+nonnegative part of their cosine similarity to the query, and $y_{it}$ the
+indicator that protein $i$ carries term $t$ after GO propagation. The neighbor
+component is zero when all weights vanish. Otherwise it is
+
+$$
+V(q,t) = \frac{\sum_{i \in N_{10}(q)} w_i y_{it}}{\sum_{i \in N_{10}(q)} w_i}.
+$$
+
+The tabular component $T(q,t)$ is the largest TabICLv2 score assigned to
+$t$ or a scored descendant. A missing score contributes zero. The engine
+sorts terms by decreasing
+
+$$
+S(q,t) = \tfrac{1}{2} T(q,t) + \tfrac{1}{2} V(q,t).
+$$
+
+Ties break by GO identifier. The response includes `tabicl_score`,
+`neighbor_score`, the final `score` and `raw_score` before the ancestor
+adjustment. The `propagated` flag identifies a lifted tabular score.
+The two components share sequence information. Neither statistical
+independence nor probability calibration is assumed.
 
 ## Leakage controls (tested in `tests/test_engine.py`)
 
@@ -124,9 +152,10 @@ Reciprocal rank fusion combines the ranked lists within candidate limits.
 
 ## Research evaluation
 
-The [evaluation guide](evaluation.md) separates the temporal study from the
-CAFA5 ablation. Research controls change example selection to isolate its
-contribution. Both the service and the research runner use the same feature builder.
+The [evaluation guide](evaluation.md) distinguishes the development data from
+the held-out CAFA5 targets. The service and benchmark use the same feature
+builder and scoring rule. The component comparison extracts the TabICLv2
+scores from each prediction before averaging.
 
 ## Implementation boundaries
 

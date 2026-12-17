@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -50,6 +51,21 @@ def extract_baselines() -> None:
     raise ValueError(f"Missing baselines: {set(EXTERNAL.values()) - found}")
 
 
+def component_scores(folder: Path, aspect: Aspect) -> None:
+    """Export the recorded TabICL component of each production call without refitting."""
+    entries = [json.loads(line) for line in (folder / "progress.jsonl").read_text().splitlines()]
+    path = folder / "predictions/tabicl.tsv"
+    with path.open("w", encoding="ascii") as out:
+        for entry in entries:
+            if entry["method"] != "adaptive":
+                continue
+            if entry["status"] != "ok":
+                raise ValueError("Missing production prediction")
+            scores = entry["contexts"][aspect.value]["tabicl"]
+            for term, score in sorted(scores.items()):
+                out.write(f"{entry['protein']}\t{term}\t{score:.6f}\n")
+
+
 def score(aspect: Aspect, external: bool) -> None:
     cfg = config(aspect)
     folder = OUTPUT / aspect.value
@@ -57,7 +73,9 @@ def score(aspect: Aspect, external: bool) -> None:
     source = OUTPUT / "external" if external else folder / "predictions"
     if not external and not (folder / "run.json").exists():
         raise ValueError("Incomplete prediction run")
-    methods = list(EXTERNAL.values()) if external else cfg.methods
+    if not external:
+        component_scores(folder, aspect)
+    methods = list(EXTERNAL.values()) if external else [*cfg.methods, "tabicl"]
     if {f.stem for f in source.iterdir()} != set(methods):
         raise ValueError("Unexpected submission files")
     if len(set(cfg.targets.read_text().split())) != SIZE:

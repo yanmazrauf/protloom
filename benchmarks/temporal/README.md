@@ -1,67 +1,16 @@
-# Temporal evaluation of ProtLoom
+# Temporal development cohort
 
-We measured how well ProtLoom ranked newly recorded experimental GO terms
-for proteins with prior annotations in the same GO aspect. The evaluation
-used one [production configuration](../../configs/method.toml) with eight
-TabICLv2 estimators. All methods used the same reference proteins, targets
-and known terms.
+We used 250 proteins from four organisms to examine why the tabular
+rankings and nearest-neighbor predictions differed. An exploratory average
+of the two score matrices improved observed MAP in all three GO aspects
+but lowered cellular component Fmax relative to the tabular component.
+The averaging rule was chosen after inspecting these outcomes.
 
-## Results
-
-| Aspect | Targets | ProtLoom Fmax | 10-NN Fmax | ProtLoom MAP | 10-NN MAP |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Molecular function (MF) | 109 | 0.550 | 0.562 | 0.649 | 0.619 |
-| Biological process (BP) | 85 | 0.126 | 0.126 | 0.134 | 0.119 |
-| Cellular component (CC) | 80 | 0.313 | 0.286 | 0.323 | 0.292 |
-
-ProtLoom had higher mean average precision (MAP) in all three aspects.
-The largest observed Fmax gain was 0.027 in CC. All six paired intervals
-included zero, so the data remain compatible with gains and losses.
-
-![ProtLoom minus 10-NN for Fmax and MAP in each aspect. All six paired 95% intervals cross zero.](effects.svg)
-
-Points show the [paired differences](paired.csv) between ProtLoom and
-cosine-weighted ProtT5 10-NN. Lines show 95% bootstrap intervals.
-The [complete scores](scores.csv) include the term frequency baseline,
-which ranks terms by prevalence among annotated reference proteins.
-
-### Which terms did the model miss?
-
-ProtLoom returned a ranking for all 274 protein–aspect pairs. A hit means
-that a newly recorded term received a positive score anywhere in the
-ranking after propagation. The counts below include inferred ancestors.
-
-| Aspect | Recovered protein–term pairs | Targets with no hits |
-| --- | ---: | ---: |
-| MF | 243 / 261 | 4 / 109 |
-| BP | 409 / 771 | 21 / 85 |
-| CC | 271 / 294 | 3 / 80 |
-
-In BP, reordering the existing output cannot recover the 362 missing pairs.
-In CC, the ranking contained most positives, but many appeared below other
-terms. The number of hits alone therefore gives an incomplete picture.
-
-### How sensitive are the results to the sample?
-
-The pooled MF advantage in MAP came from yeast. In the three mammalian
-groups, 10-NN had higher MF MAP. The [organism counts](species.csv) are
-small, especially for rat.
-
-In a [post hoc analysis](sensitivity.csv), we excluded targets linked to the
-most frequent evidence reference in each aspect. Removing 65 MF targets
-linked to [one publication](https://pubmed.ncbi.nlm.nih.gov/41935050/)
-reduced frequency Fmax from 0.722 to 0.127. On the remaining 44 targets,
-10-NN scored 0.423 and ProtLoom 0.372. Exclusion also changed the species mix.
-The order of the methods by Fmax in BP and CC was unchanged.
-
-### Computation
-
-With precomputed embeddings, median wall time per protein and aspect was
-19.7–36.0 seconds for ProtLoom and 24–56 milliseconds for 10-NN on CPU.
-These measurements exclude reference preparation, shared query resolution
-and network calls. A host interruption affected one CC observation
-(72,948 seconds). We excluded that time using a post hoc one-hour limit
-and retained its prediction. The `timed` column gives the denominator.
+The [archived development analysis](https://github.com/yanmazrauf/protloom/tree/1d02ad680fc8ae4e2bfa94fe7d1c0f4b82a08388/benchmarks/temporal)
+preserves the original figures, input digests and post hoc comparison.
+Use that revision to reproduce the historical results. The commands below
+run the current algorithm on the same cohort in a fresh workspace.
+The [CAFA5 evaluation](../cafa5) excludes these targets.
 
 ## Data split
 
@@ -114,8 +63,8 @@ for multiple comparisons. Empty organism–aspect groups were unevaluated.
 
 ## Reproduction
 
-Use Python 3.12 and run from the repository root. The [manifest](manifest.json)
-records hashes and software versions. Match the archived inputs before rerunning.
+Use Python 3.12 and run from the repository root. The report generates a manifest
+with file hashes and software versions. Match the archived inputs before rerunning.
 
 - Place Swiss-Prot 2026_04 FASTA, release notes and the per-protein HDF5 file
   from [UniProt](https://www.uniprot.org/release-notes/downloads) in

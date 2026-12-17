@@ -1,4 +1,7 @@
 {
+  "exclusions_sha256": "f0c2538b7269ee49fa27029ca866f58f6be21edff1e23d57568032fd4280e438",
+  "snapshot_sha256": "83385d4a36cbab82ad374a7bc2a23dfc6bb20a1eeec267199e21cd304fb80d6b",
+  "estimators": 8,
   "inputs_sha256": {
     "full_evaluation.tar.gz": "b3ef78a05ea724232e5c03cfab57d7db33518e646c4ae464d386a7699d317394",
     "proteins.fasta.gz": "ee99d69f61547d4730fb5e3f71fa574447fbf51f7e841704a3b0f18b98321ac5",
@@ -7,11 +10,11 @@
     "go-basic.obo": "0c0062efbb1b199a6a54e62c0c48ff0038d39173aecc7edfab66a20090d5ec2d"
   },
   "eligible": {
-    "MF": 744,
-    "BP": 1544,
-    "CC": 423
+    "MF": 678,
+    "BP": 1447,
+    "CC": 365
   },
-  "source_sha256": "987dba431ec108bcb25ae0a6f99e97d4378c2713d019df8e46e2ec484baf4fc1",
+  "source_sha256": "d61d38cd1bee729e08fbb360dc9db047fb4f265342df58fc22fab9a2324236ce",
   "model": "TabICLClassifier:tabicl-classifier-v2-20260212.ckpt@sha256:bdc7dbd5e4ff",
   "versions": {
     "cafaeval": "1.2.1",
@@ -25,34 +28,31 @@
     "tabicl": "2.2.0",
     "torch": "2.15.0"
   },
-  "method_fingerprint": "b5047e401b7c4e90",
+  "method_fingerprint": "919ab79619d1e3d8",
   "files_sha256": {
-    "data/cafa5/MF/targets.tsv": "c110148f5ea3a6ecd04244fbda76eccd77f15cb9f736e88f4c975fa1097f9645",
-    "data/cafa5/MF/known.tsv": "3f7771fbfd543747e7264e6af4973b603b0ba83227e2ecdb77143bffffd9af81",
-    "data/cafa5/MF/ground_truth.tsv": "d179eb0af82b16095e027017728d53903036048cf085ecd49d0f4e4b4a9aac69",
-    "results/cafa5/MF/predictions/adaptive.tsv": "feeeda37e106cea334306d1191a28220f767c5b36d6416c139b828696af109c8",
-    "results/cafa5/MF/predictions/fixed.tsv": "64381ff49ca9b1441468da5f50501a88e915a1489972cdb1dbbf1ae557c196fa",
-    "results/cafa5/MF/predictions/frequency.tsv": "6c4ee0acf9398fb484bd7561bf60ea837e37aac0c69e2b11acb77ca7c6df4c18",
-    "results/cafa5/MF/predictions/knn.tsv": "7c1a90f3c2906c59c46fb2e6c6acb60d4e729feaabaf4ef6520a9d5ea52e30aa",
-    "results/cafa5/MF/predictions/knn_candidates.tsv": "1bef114c3815487357e619dc9645cd7f37e2d387352515111b333fd894a986ac",
-    "data/cafa5/BP/targets.tsv": "39be82487b541080dcc05184e5c049e6efdfac0463ad598bd686b2cfab98d7e3",
-    "data/cafa5/BP/known.tsv": "0ee7acc6725fc03574253e41016d6a699fd166033f55348dffa38ed8bdc85892",
-    "data/cafa5/BP/ground_truth.tsv": "5a32a3b7f9f1aab40fb8dad1e24f19a5d235f07c295af93e4bbae44f653093da",
-    "results/cafa5/BP/predictions/adaptive.tsv": "27b6e78c94ef4d70ee41cbe5e2ed1d28dd679ce7d01b23df605ff22c266163ed",
-    "results/cafa5/BP/predictions/fixed.tsv": "c00958430519af398dd3f7b4ff311f225b133d7f6d1cb5f46f84d09c261e3043",
-    "results/cafa5/BP/predictions/frequency.tsv": "c8b5d8d83ca95d8c3ebcfbfafb990005a47db377309ce8a86ca6e2b69f8e3236",
-    "results/cafa5/BP/predictions/knn.tsv": "174ff92ce69f76ade4730b9ea5c9212c4e16f0786608dd01036f05e843357d19",
-    "results/cafa5/BP/predictions/knn_candidates.tsv": "3430e056c6408038918e0468e158bb788fcd90cbfeecb395e6b658dea0317c4b",
-    "data/cafa5/CC/targets.tsv": "30766d0dcae80df9475b22c5b95d580ea89f78d904f4b586edbcf73a7df8c952",
-    "data/cafa5/CC/known.tsv": "7c48b9d8c0216fa64e303fffc75af1ce48b9d2e9856846a6f7baf0740195222b",
-    "data/cafa5/CC/ground_truth.tsv": "3b602e5c052bf03e0db1c547a0a2c6ed0c0301c3a128f0699582a11037dbec0c",
-    "results/cafa5/CC/predictions/adaptive.tsv": "b96a333bb6fa74e373f5beddd9e289d21717f251e36e3d8c25d51f848aabd4a4",
-    "results/cafa5/CC/predictions/fixed.tsv": "00952e20d0e980ac73480c3f33b12fdab7d906326644b0b65a36eb9b4ea2e5e9",
-    "results/cafa5/CC/predictions/frequency.tsv": "820feea6cc46a90310606f8647b5b0d622fb2cbe8b0b7af0a7b5512ebf71cf62",
-    "results/cafa5/CC/predictions/knn.tsv": "57ed3771b67bec8feacac92c064d4b79875b20d906913bc1e253aadd2e6a2e00",
-    "results/cafa5/CC/predictions/knn_candidates.tsv": "ae0352aa0c1956d63968c81e8e6fae21dcc693c78043939b532074ac65b4ce43",
-    "results/cafa5/external/all_evidence.tsv": "118ac0f31a161aa10d7c2117f8df39518cb7ecf797ae8a1738a40cf1600991f0",
-    "results/cafa5/external/blast.tsv": "570a736e81ebb0f8901c7fce77eb5feed5481525727dd4adb16a6a9763265466",
-    "results/cafa5/external/prott5_5.tsv": "7c22418f642f3871c9b40f4880f228f9db418789a58b603a066bbbb9c306effc"
+    "data/cafa5/holdout/MF/targets.tsv": "a44b3c520a1fac57b4aed470c5aef84b78265eacf5a805969264b8bef8efb2cf",
+    "data/cafa5/holdout/MF/known.tsv": "432d6749e5eeff3c32b8f7d78874843905718fc75a586c9fe3266a2dd6238a68",
+    "data/cafa5/holdout/MF/ground_truth.tsv": "e318c53d8cc3c8901a6ae9154ff13e36d6fcca6d8046229e99a3624aec0b0b3d",
+    "results/holdout/MF/predictions/adaptive.tsv": "2b84d5bd516ec07e61b41c4974bcf944bfe94b18887127a4cf145e0a41c18858",
+    "results/holdout/MF/predictions/frequency.tsv": "4fbce07256d45f61fadce91b6cc082d1a3f37b6df843037c793c55261c0642e3",
+    "results/holdout/MF/predictions/knn.tsv": "22b0485179ca0c283be20f5da93875d7eaa0222806406af5c17cf48890599b86",
+    "results/holdout/MF/predictions/tabicl.tsv": "bcccb481af9fef48966570d70ee2bb57ae521c9691b2bb6a744b6880c5182e4d",
+    "data/cafa5/holdout/BP/targets.tsv": "c873e34c3c9f96add3db210c0ab94b1896c865a045c46e438fde3bd43075c3b0",
+    "data/cafa5/holdout/BP/known.tsv": "1700016fde25a112b53b333a513fde85f7e46afad639dc655140534f53e12a7d",
+    "data/cafa5/holdout/BP/ground_truth.tsv": "dcf20e4275e0d968a7536415c3188551bbcd001a8231326667c56b32445b91f0",
+    "results/holdout/BP/predictions/adaptive.tsv": "7c3b7229002ed6e23b2d8c35bbd2e0ff7d0b5f2916d4af8ccdeb61d338f42de6",
+    "results/holdout/BP/predictions/frequency.tsv": "bf6e64bda828bd8d86e6293a6b005266210fb4b5152a04fa97bda22f0237df22",
+    "results/holdout/BP/predictions/knn.tsv": "6f8055ac3ae06d98cce28ccf58ebe4c9ee9fb1540e3795478a855120f5befb65",
+    "results/holdout/BP/predictions/tabicl.tsv": "3dec798e611ca62834615d65464f55d3b1c95ef7bb7d9096e34885ac33e9b75e",
+    "data/cafa5/holdout/CC/targets.tsv": "ac5b15b76e30a5044e7528f2229d17b8b8caabf28102713d4b6b915e47de4588",
+    "data/cafa5/holdout/CC/known.tsv": "f9f30ebe344f81c12065b81e13ad8eb81bd864f424250831288f35cd50879e5c",
+    "data/cafa5/holdout/CC/ground_truth.tsv": "6d2b9a0709ae659c31493915e355e80a830a35f68c0d821696a1918d2adfbdfb",
+    "results/holdout/CC/predictions/adaptive.tsv": "116a45ff88a5e564609974ceac70ee7743f268b946f6e40341e4b15b3888698c",
+    "results/holdout/CC/predictions/frequency.tsv": "edab8ad8cc3e7ef4d0fbb8c82212d7543adb74e9dcc6abf1ae9f2276691cd91a",
+    "results/holdout/CC/predictions/knn.tsv": "345ae2ec23f618a6bcda2f10175192b879901fa4b3e5792641cbcf5f7f22f84b",
+    "results/holdout/CC/predictions/tabicl.tsv": "455899f5ff9a177b26a614da1cbb675fa0045740a1f7c55ab9b10427db8668f6",
+    "results/holdout/external/all_evidence.tsv": "a884cb2043cebae4e4bf3e05fafc9ee9592b4813a243eb099b691a09f69e905d",
+    "results/holdout/external/blast.tsv": "92cbfe2d8853ccf53651780fed73cbcd83d6284de352e221c1f43d48e8a54293",
+    "results/holdout/external/prott5_5.tsv": "9f285ccac48d5fd961850d9d03a120c8daaf994e44b7230afc1ca439a10940be"
   }
 }

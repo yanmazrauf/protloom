@@ -1,67 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-labelledby="title desc">
-  <title id="title">ProtLoom prediction workflow</title>
-  <desc id="desc">A protein query and one versioned reference snapshot supply the prediction engine. For each Gene Ontology aspect the engine retrieves candidates, selects examples, builds features and ranks candidates with frozen TabICLv2 weights.</desc>
-  <style>
-    svg { --paper:#f5f8fb; --panel:#fff; --line:#cbd7e4; --ink:#132d46; --body:#39516a; --accent:#006a66; --wash:#e1f4ef }
-    @media (prefers-color-scheme:dark) {
-      svg { --paper:#101924; --panel:#192635; --line:#40556a; --ink:#f0f6fc; --body:#c4d3e3; --accent:#79e6d2; --wash:#133c3c }
-    }
-    text { font:16px Arial,sans-serif; fill:var(--body) }
-    .heading { font-size:20px; font-weight:bold; fill:var(--ink) }
-    .label { font-size:14px; font-weight:bold; letter-spacing:1.4px; fill:var(--accent) }
-    .panel { fill:var(--panel); stroke:var(--line) }
-    .path { fill:none; stroke:var(--accent); stroke-width:2 }
-    .index { font-size:16px; font-weight:bold; fill:var(--accent); text-anchor:middle }
-  </style>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="894" viewBox="0 0 1040 894" role="img" aria-labelledby="title desc">
+  <title id="title">ProtLoom data and prediction workflow</title>
+  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. TabICLv2 uses adaptive examples. A second branch transfers labels from ten neighbors. The mean ranks the union of eligible terms in each GO aspect.</desc>
   <defs>
-    <marker id="arrow" markerWidth="7" markerHeight="8" refX="6" refY="4" orient="auto">
-      <path d="M0 0 7 4 0 8Z" fill="var(--accent)"/>
+    <style>
+      text {font:17px Arial,sans-serif; fill:#354f62}
+      .label {font:bold 14px Arial,sans-serif;letter-spacing:1.45px;fill:#126e66}
+      .head {font:bold 21px Arial,sans-serif;fill:#112e45}
+      .note {font:15px Arial,sans-serif}
+      .card {fill:#fff;stroke:#c3d4df;stroke-width:1.4}
+      .line {fill:none;stroke:#607e91;stroke-width:2;marker-end:url(#arrow)}
+      .rule {stroke:#cfdee5}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#607e91"/>
     </marker>
+    <g id="store" stroke="#267267" stroke-width="1.6">
+      <path fill="#e1f4ef" d="M0 6v27a18 6 0 0 0 36 0V6"/>
+      <ellipse cx="18" cy="6" rx="18" ry="6" fill="#c9ebe2"/>
+      <path d="M0 15a18 6 0 0 0 36 0M0 24a18 6 0 0 0 36 0" fill="none"/>
+    </g>
   </defs>
-  <rect width="880" height="560" rx="16" fill="var(--paper)"/>
-  <g transform="translate(20 18)">
-    <rect class="panel" width="410" height="140" rx="10"/>
-    <text class="label" x="20" y="29">PROTEIN QUERY</text>
-    <text class="heading" x="20" y="59">Accession, name or sequence</text>
-    <text x="20" y="89">Known GO terms and optional assumptions</text>
-    <text x="20" y="115">Reuse a ProtT5 vector or encode on demand</text>
-  </g>
-  <g transform="translate(450 18)">
-    <rect class="panel" width="410" height="140" rx="10"/>
-    <text class="label" x="20" y="29">REFERENCE SNAPSHOT</text>
-    <text class="heading" x="20" y="59">Swiss-Prot, GOA and the GO graph</text>
-    <text x="20" y="89">DuckDB stores records and annotations</text>
-    <text x="20" y="115">FAISS indexes ProtT5 vectors</text>
-  </g>
-  <path class="path" d="M225 158V178H655V158"/>
-  <path class="path" d="M440 178V200" marker-end="url(#arrow)"/>
-  <rect class="panel" x="20" y="204" width="840" height="230" rx="10"/>
-  <text class="label" x="42" y="235">PREDICTION ENGINE</text>
-  <text x="838" y="235" text-anchor="end">Repeat for each GO aspect (MF, BP, CC)</text>
-  <path d="M42 251H838" stroke="var(--line)"/>
-  <path d="M58 276V403" stroke="var(--line)" stroke-width="2"/>
-  <g transform="translate(58 279)">
-    <circle r="15" fill="var(--wash)"/><text class="index" y="6">1</text>
-    <text class="heading" x="33" y="6">Retrieve terms</text>
-    <text x="260" y="6">Fuse neighbor, prototype and annotation rankings</text>
-  </g>
-  <g transform="translate(58 320)">
-    <circle r="15" fill="var(--wash)"/><text class="index" y="6">2</text>
-    <text class="heading" x="33" y="6">Select examples</text>
-    <text x="260" y="6">Choose reference protein–term pairs for this query</text>
-  </g>
-  <g transform="translate(58 361)">
-    <circle r="15" fill="var(--wash)"/><text class="index" y="6">3</text>
-    <text class="heading" x="33" y="6">Build feature tables</text>
-    <text x="260" y="6">Use matching columns for examples and candidates</text>
-  </g>
-  <g transform="translate(58 402)">
-    <circle r="15" fill="var(--wash)"/><text class="index" y="6">4</text>
-    <text class="heading" x="33" y="6">Score with TabICLv2</text>
-    <text x="260" y="6">Use labeled examples with fixed model weights</text>
-  </g>
-  <path class="path" d="M440 434V464" marker-end="url(#arrow)"/>
-  <rect x="20" y="468" width="840" height="74" rx="10" fill="var(--wash)"/>
-  <text class="heading" x="440" y="498" text-anchor="middle">Ranked GO terms with supporting evidence</text>
-  <text x="440" y="523" text-anchor="middle">Ancestor score propagation · Known terms reported separately · Snapshot ID</text>
+  <rect width="1040" height="894" rx="16" fill="#f3f7fa"/>
+  <rect class="card" x="20" y="20" width="322" height="248" rx="12"/>
+  <text class="label" x="42" y="52">01   PROTEIN QUERY</text>
+  <text class="head" x="42" y="90">Resolve one protein</text>
+  <text x="42" y="121">UniProt accession or name</text>
+  <text x="42" y="146">Sequence or FASTA if enabled</text>
+  <path class="rule" d="M42 166H320"/>
+  <text x="42" y="193">Known terms and assumptions</text>
+  <text x="42" y="220">Stored or encoded ProtT5 vector</text>
+  <text class="note" x="42" y="246">Keep explicit negative records separate</text>
+  <rect class="card" x="362" y="20" width="658" height="248" rx="12"/>
+  <text class="label" x="384" y="52">02   VERSIONED REFERENCE</text>
+  <text class="note" x="996" y="52" text-anchor="end">One snapshot per request</text>
+  <use href="#store" x="387" y="76"/>
+  <text class="head" x="444" y="91">DuckDB</text>
+  <text x="444" y="115">Swiss-Prot records, GO annotations and evidence codes</text>
+  <path class="rule" d="M385 129H998"/>
+  <use href="#store" x="387" y="141"/>
+  <text class="head" x="444" y="156">FAISS</text>
+  <text x="444" y="180">Normalized ProtT5 vectors for exact cosine search</text>
+  <path class="rule" d="M385 194H998"/>
+  <use href="#store" x="387" y="206"/>
+  <text class="head" x="444" y="221">GO graph and sparse labels</text>
+  <text x="444" y="245">Ancestor relations, propagated labels and term prototypes</text>
+  <path class="line" d="M181 268V301"/>
+  <path class="line" d="M691 268V301"/>
+  <rect x="20" y="303" width="1000" height="96" rx="12" fill="#163750"/>
+  <text x="42" y="340" style="fill:white;font-weight:bold;font-size:21px">03   Retrieve eligible neighbors and identify known terms</text>
+  <text x="42" y="372" style="fill:#e5f0f7">Exclude the query and exact sequence matches. Repeat separately for molecular function, process and component.</text>
+  <path class="line" d="M323 399V432"/>
+  <path class="line" d="M831 399V432"/>
+  <rect class="card" x="20" y="434" width="606" height="296" rx="12"/>
+  <text class="label" x="42" y="466">04A   TABULAR INFERENCE</text>
+  <text class="head" x="42" y="501">Retrieve up to 128 candidate terms</text>
+  <text x="42" y="528">Fuse neighbor, prototype and annotation rankings.</text>
+  <path class="rule" d="M42 546H601"/>
+  <text class="head" x="42" y="578">Select up to 512 labeled examples</text>
+  <text x="42" y="605">Allocate pairs by sequence similarity and visible knowledge.</text>
+  <path class="rule" d="M42 624H601"/>
+  <text class="head" x="42" y="655">Score with eight TabICLv2 estimators</text>
+  <text x="42" y="682">Each table uses 53 protein and 22 pair features.</text>
+  <text x="42" y="707">Lift ancestor scores to the highest descendant score.</text>
+  <rect class="card" x="646" y="434" width="374" height="296" rx="12"/>
+  <text class="label" x="668" y="466">04B   LABEL TRANSFER</text>
+  <text class="head" x="668" y="501">Take the 10 closest proteins</text>
+  <text x="668" y="528">Use the same reference exclusions.</text>
+  <path class="rule" d="M668 546H998"/>
+  <text class="head" x="668" y="578">Weight votes by cosine</text>
+  <text x="668" y="605">Use positive similarity as weight.</text>
+  <path class="rule" d="M668 624H998"/>
+  <text class="head" x="668" y="655">Normalize per term</text>
+  <text x="668" y="682">Divide supporting weight by total</text>
+  <text x="668" y="707">weight across the neighbors.</text>
+  <path class="line" d="M323 730V763"/>
+  <path class="line" d="M831 730V763"/>
+  <rect x="20" y="765" width="1000" height="109" rx="12" fill="#ddf2ed" stroke="#94c8be"/>
+  <text class="label" x="42" y="796">05   RANK ELIGIBLE TERMS</text>
+  <text class="head" x="42" y="828">Final score = ½ × TabICLv2 score + ½ × neighbor support</text>
+  <text x="42" y="855">Use zero for a missing component. Return ranked terms, both scores, evidence and the snapshot ID.</text>
 </svg>

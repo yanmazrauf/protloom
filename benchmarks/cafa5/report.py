@@ -11,9 +11,10 @@ from cafaeval.parser import gt_exclude_parser, gt_parser, obo_parser, pred_parse
 from benchmarks.cafa5.score import EXTERNAL
 from benchmarks.metrics import average_precision, curves, fmax, interval, resample_weights
 from benchmarks.plot import effect_plot
+from protloom.config import MethodConfig
 from protloom.data.snapshots import sha256_file
 from protloom.ontology import Aspect
-from research.cafa5 import OUTPUT, PILOTS, ROOT, SIZE, SNAPSHOT, config
+from research.cafa5 import COHORT, EXCLUDED, OUTPUT, ROOT, SIZE, SNAPSHOT, config
 from research.evaluation import read_candidates
 
 DEST = Path(__file__).parent
@@ -32,7 +33,11 @@ def summarize(aspect, graphs):
     gt = gt_parser(cfg.ground_truth, graphs)
     (ns,) = gt
     graph = graphs[ns]
-    if len(targets) != SIZE or targets & PILOTS or set(gt[ns].ids) != targets:
+    if (
+        len(targets) != SIZE
+        or targets & set(EXCLUDED.read_text().split())
+        or set(gt[ns].ids) != targets
+    ):
         raise ValueError("Unexpected test cohort")
     known = gt_exclude_parser(cfg.known, gt, graphs)[ns].matrix
     eligible = np.zeros_like(known)
@@ -44,8 +49,10 @@ def summarize(aspect, graphs):
         raise ValueError("Model unavailable or run incomplete")
     progress = [json.loads(line) for line in (run / "progress.jsonl").read_text().splitlines()]
     candidates = read_candidates(run / "candidates/adaptive.tsv")
-    if candidates != read_candidates(run / "candidates/fixed.tsv"):
-        raise ValueError("Ablation requires identical candidates")
+    if manifest["method_fingerprint"] != MethodConfig().fingerprint():
+        raise ValueError("Study configuration differs from production")
+    if not truth.any(axis=1).all() or identity["source_sha256"] != manifest["source_sha256"]:
+        raise ValueError("Missing eligible terms or inconsistent prediction code")
     found = sum(
         truth[i, graph.terms_dict[t]["index"]]
         for p, i in gt[ns].ids.items()
@@ -67,9 +74,9 @@ def summarize(aspect, graphs):
     ids = sorted(gt[ns].ids, key=gt[ns].ids.get)
     clusters = [hashes[p] for p in ids]
     weights = resample_weights(clusters)
-    rows, differences = [], []
+    rows, differences, target_rows = [], [], []
     boot, estimates = {}, {}
-    for group, methods in [("internal", cfg.methods), ("external", EXTERNAL.values())]:
+    for group, methods in [("internal", [*cfg.methods, "tabicl"]), ("external", EXTERNAL.values())]:
         with (run / group / "evaluation_all.tsv").open() as handle:
             official = list(csv.DictReader(handle, delimiter="\t"))
         folder = run / "predictions" if group == "internal" else OUTPUT / "external"
@@ -90,7 +97,19 @@ def summarize(aspect, graphs):
             estimates[method] = (point, ap.mean())
             entries = [e for e in progress if e["method"] == method]
             timing = ["", ""]
-            if group == "internal":
+            for i, protein in enumerate(ids):
+                target_rows.append(
+                    [
+                        aspect.value,
+                        protein,
+                        "protloom" if method == "adaptive" else method,
+                        int(truth[i].sum()),
+                        int((scores[i] > 0).sum()),
+                        int(((scores[i] > 0) & truth[i]).sum()),
+                        round(float(ap[i]), 7),
+                    ]
+                )
+            if group == "internal" and method != "tabicl":
                 if len(entries) != SIZE or {e["protein"] for e in entries} != targets:
                     raise ValueError(f"Incomplete run for {method}")
                 if any(e["status"] not in {"ok", "no_predictions"} for e in entries):
@@ -99,11 +118,11 @@ def summarize(aspect, graphs):
             rows.append(
                 [
                     aspect.value,
-                    method,
+                    "protloom" if method == "adaptive" else method,
                     SIZE,
                     len(set(clusters)),
                     truth.sum(),
-                    found if method in {"adaptive", "fixed"} else "",
+                    int(((scores > 0) & truth).sum()),
                     round(point, 5),
                     *interval(boot_f),
                     max(float(r["f_w"]) for r in records),
@@ -118,8 +137,14 @@ def summarize(aspect, graphs):
         for k, metric in enumerate(["Fmax", "MAP"]):
             delta = estimates["adaptive"][k] - estimates[other][k]
             samples = boot["adaptive"][k] - boot[other][k]
-            differences.append([aspect.value, other, metric, round(delta, 5), *interval(samples)])
-    return rows, differences
+            adjusted = ["", ""]
+            if other == "knn" and metric == "Fmax":
+                tail = 0.05 / (2 * len(Aspect))
+                adjusted = np.round(np.quantile(samples, [tail, 1 - tail]), 5).tolist()
+            differences.append(
+                [aspect.value, other, metric, round(delta, 5), *interval(samples), *adjusted]
+            )
+    return rows, differences, target_rows
 
 
 def main():
@@ -128,16 +153,19 @@ def main():
     results = [summarize(a, graphs) for a in Aspect]
     effects = [
         (f"{aspect}  Fmax", delta, low, high)
-        for _, contrasts in results
-        for aspect, other, metric, delta, low, high in contrasts
-        if other == "fixed" and metric == "Fmax"
+        for _, contrasts, _ in results
+        for aspect, other, metric, delta, low, high, *_ in contrasts
+        if other == "knn" and metric == "Fmax"
     ]
-    effect_plot(DEST / "effects.svg", effects, "fixed", "adaptive")
+    effect_plot(DEST / "effects.svg", effects, "10-NN", "ProtLoom")
     snapshot = json.loads((SNAPSHOT / "manifest.json").read_text())
     runs = {a.value: json.loads((config(a).output / "run.json").read_text()) for a in Aspect}
     provenance = {
+        "exclusions_sha256": sha256_file(EXCLUDED),
+        "snapshot_sha256": sha256_file(SNAPSHOT / "manifest.json"),
+        "estimators": MethodConfig().model.n_estimators,
         "inputs_sha256": {r["name"]: r["sha256"] for r in snapshot["sources"]},
-        "eligible": json.loads((ROOT / "eligible.json").read_text()),
+        "eligible": json.loads((COHORT / "eligible.json").read_text()),
     }
     for field in ["source_sha256", "model", "versions", "method_fingerprint"]:
         if any(run[field] != runs["BP"][field] for run in runs.values()):
@@ -160,11 +188,17 @@ def main():
         (
             0,
             "scores",
-            "aspect method n sequences positives retrieved fmax low high "
+            "aspect method n sequences positives hits fmax low high "
             "weighted_fmax weighted_smin "
             "unit_smin coverage map median_s p95_s",
         ),
-        (1, "contrasts", "aspect comparator metric adaptive_minus_comparator low high"),
+        (
+            1,
+            "contrasts",
+            "aspect comparator metric protloom_minus_comparator low high "
+            "adjusted_low adjusted_high",
+        ),
+        (2, "targets", "aspect accession method positives scored hits average_precision"),
     ]:
         with (DEST / f"{name}.csv").open("w", newline="") as handle:
             writer = csv.writer(handle, lineterminator="\n")

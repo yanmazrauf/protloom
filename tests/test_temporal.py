@@ -1,12 +1,9 @@
-import csv
 import gzip
-import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from benchmarks.temporal.report import HERE, NAMES, hit_counts
+from benchmarks.temporal.report import NAMES, hit_counts
 from protloom.config import MethodConfig
 from protloom.ontology import Aspect, Ontology
 from research import temporal
@@ -56,23 +53,9 @@ def test_future_terms_use_only_later_experimental_assertions(tmp_path):
 def test_benchmark_uses_the_production_ensemble():
     method = temporal.settings()
     assert method == MethodConfig()
-    manifest = json.loads((HERE / "manifest.json").read_text())
-    assert method.fingerprint() == manifest["method_fingerprint"]
     for aspect in Aspect:
         run = temporal.config(aspect)
         assert run.methods == list(NAMES)
         assert MethodConfig.model_validate(run.method) == method
     assert method.model.n_estimators == 8
     assert method.context.policy == "adaptive"
-
-
-def test_readme_reports_the_published_scores():
-    readme = Path("README.md").read_text(encoding="utf-8")
-    with (HERE / "scores.csv").open(newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    for aspect in Aspect:
-        group = [r for r in rows if r["aspect"] == aspect.value]
-        assert [r["method"] for r in group] == list(NAMES.values())
-        cells = [f"{float(r['fmax']):.3f} / {float(r['map']):.3f}" for r in group]
-        expected = " | ".join([f"({aspect.value})", group[0]["targets"], *cells])
-        assert expected in readme
