@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 FEATURE_VERSION = "pair-features-v2"
+TRANSFER_K = 10
 
 
 class _Frozen(BaseModel):
@@ -135,7 +136,12 @@ class MethodConfig(_Frozen):
     def fingerprint(self) -> str:
         """Stable short hash identifying the scientific settings of a run or result."""
         payload = json.dumps(
-            {"features": FEATURE_VERSION, "settings": self.model_dump(mode="json")}, sort_keys=True
+            {
+                "features": FEATURE_VERSION,
+                "ranking": f"mean-tabicl-knn-{TRANSFER_K}",
+                "settings": self.model_dump(mode="json"),
+            },
+            sort_keys=True,
         ).encode()
         return hashlib.sha256(payload).hexdigest()[:16]
 

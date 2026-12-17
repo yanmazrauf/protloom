@@ -81,6 +81,23 @@ class RequestState:
             self._aspect_cols[aspect] = np.flatnonzero(self.snapshot.term_aspect == aspect)
         return self._aspect_cols[aspect]
 
+    def neighbor_scores(self, aspect: Aspect, k: int) -> dict[str, float]:
+        """Cosine-weighted votes over propagated labels after query exclusions."""
+        rows = self.query_neighbors.rows[0][:k]
+        valid = rows >= 0
+        weights = np.maximum(self.query_neighbors.similarities[0][:k][valid], 0.0)
+        if not weights.size or weights.sum() <= 0:
+            return {}
+        snap = self.snapshot
+        cols = self.aspect_cols(aspect)
+        labels = snap.labels.propagated[rows[valid]][:, cols]
+        votes = np.clip(np.asarray(labels.T @ weights).ravel() / weights.sum(), 0, 1)
+        return {
+            str(snap.term_ids[cols[i]]): float(votes[i])
+            for i in np.flatnonzero(votes > 0)
+            if str(snap.term_ids[cols[i]]) not in ROOTS
+        }
+
     def is_excluded(self, row: int) -> bool:
         return row in self._excluded_set
 

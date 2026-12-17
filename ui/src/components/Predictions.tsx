@@ -13,6 +13,12 @@ function Evidence({ p }: { p: Prediction }) {
   const e = p.evidence;
   return (
     <div className="evidence small">
+      {p.tabicl_score != null && p.neighbor_score != null && (
+        <p>
+          The ranking score averages TabICLv2 ({p.tabicl_score.toFixed(3)}) and
+          ProtT5 neighbor support ({p.neighbor_score.toFixed(3)}).
+        </p>
+      )}
       <p>Candidate sources: {Object.entries(e.origins).map(([o, r]) => `${o} (rank ${r})`).join(", ") || "—"}</p>
       {e.eligible_positives != null && <p>Eligible reference proteins with this annotation: {e.eligible_positives}</p>}
       {e.neighbors.length > 0 && (
@@ -33,7 +39,7 @@ function Evidence({ p }: { p: Prediction }) {
           <span className="muted"> — {a.limitations.join(" ")}</span>
         </p>
       ))}
-      {p.propagated && <p>Score propagated from a more specific scored term.</p>}
+      {p.propagated && <p>The TabICLv2 component inherited a higher score from a more specific term.</p>}
       {p.limitations.map((l) => <p key={l} className="muted">{l}</p>)}
     </div>
   );

@@ -50,27 +50,11 @@ def knn(
     restrict_to_candidates: bool = False,
 ) -> Scores:
     state = engine.request_state(query)
-    snap = engine.snapshot
-    rows = state.query_neighbors.rows[0][:k]
-    sims = state.query_neighbors.similarities[0][:k]
-    valid = rows >= 0
-    weights = np.maximum(sims[valid], 0.0)
-    if not valid.any() or weights.sum() <= 0:
-        return {}
-    cols = state.aspect_cols(aspect)
-    if restrict_to_candidates:
-        cols = np.asarray(
-            [c.col for c in generate_candidates(state, aspect).candidates], dtype=np.int64
-        )
-        if not cols.size:
-            return {}
-    labels = snap.labels.propagated[rows[valid]][:, cols]
-    scores = np.asarray(labels.T @ weights).ravel() / weights.sum()
-    return {
-        str(snap.term_ids[cols[i]]): float(scores[i])
-        for i in np.flatnonzero(scores > 0)
-        if str(snap.term_ids[cols[i]]) not in ROOTS
-    }
+    scores = state.neighbor_scores(aspect, k)
+    if not restrict_to_candidates:
+        return scores
+    selected = {c.go_id for c in generate_candidates(state, aspect).candidates}
+    return {term: score for term, score in scores.items() if term in selected}
 
 
 @dataclass

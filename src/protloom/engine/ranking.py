@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from protloom.config import TRANSFER_K
 from protloom.data.reference import AnnotationRecord
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
@@ -26,8 +27,8 @@ OPTIONAL_LIMITATIONS = {
 }
 
 LIMITATIONS = (
-    "Model score from a frozen tabular foundation model conditioned on reference examples; "
-    "not a calibrated probability or experimental evidence."
+    "Mean of TabICLv2 and cosine-weighted ProtT5 neighbor support. This score is "
+    "uncalibrated and requires experimental verification."
 )
 
 
@@ -50,13 +51,30 @@ def rank_predictions(
 ) -> list[Prediction]:
     snap = state.snapshot
     raw_by_go = {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)}
-    if snap.taxonomy.available and state.taxon_id is not None:
-        raw_by_go = {
-            go: value
-            for go, value in raw_by_go.items()
-            if state.taxon_decision(go, state.taxon_id) != "incompatible"
-        }
-    final = propagate_scores(snap.ontology, raw_by_go)
+    aspect = snap.term_aspect[candidates[0].col]
+    votes = state.neighbor_scores(aspect, TRANSFER_K)
+    # A term supported only by the neighbors still competes in the final ranking.
+    extra = sorted(
+        votes.keys() - raw_by_go.keys() - state.knowledge.closure[aspect],
+        key=lambda t: (-votes[t], t),
+    )
+    counts = state.eligible_positive_counts(np.array([snap.term_col[t] for t in extra], dtype=int))
+    candidates = list(candidates)
+    ranks = {t: i for i, t in enumerate(sorted(votes, key=lambda t: (-votes[t], t)), 1)}
+    for t, count in zip(extra, counts, strict=True):
+        if not count or state.query_not.intersection(snap.ontology.ancestors(t) | {t}):
+            continue
+        candidates.append(Candidate(snap.term_col[t], t, {CandidateOrigin.NEIGHBOR: ranks[t]}))
+    model = {
+        c.go_id: raw_by_go.get(c.go_id, 0.0)
+        for c in candidates
+        if state.taxon_id is None or state.taxon_decision(c.go_id, state.taxon_id) != "incompatible"
+    }
+    propagated_model = propagate_scores(snap.ontology, model)
+    final = {
+        t: ((score + votes.get(t, 0.0)) / 2, inherited)
+        for t, (score, inherited) in propagated_model.items()
+    }
     order = sorted(
         (i for i, candidate in enumerate(candidates) if candidate.go_id in final),
         key=lambda i: (-final[candidates[i].go_id][0], candidates[i].go_id),
@@ -69,14 +87,17 @@ def rank_predictions(
     for rank, i in enumerate(order, start=1):
         cand = candidates[i]
         score, propagated = final[cand.go_id]
-        proto = inputs.proto_cos[i]
+        proto = inputs.proto_cos[i] if i < len(inputs.proto_cos) else np.nan
+        vote = votes.get(cand.go_id, 0.0)
         predictions.append(
             Prediction(
                 go_id=cand.go_id,
                 name=names.get(cand.go_id, cand.go_id),
                 aspect=snap.term_aspect[cand.col],
                 score=round(score, 6),
-                raw_score=round(raw_by_go[cand.go_id], 6),
+                raw_score=round((model[cand.go_id] + vote) / 2, 6),
+                tabicl_score=round(propagated_model[cand.go_id][0], 6),
+                neighbor_score=round(vote, 6),
                 propagated=propagated,
                 rank=rank,
                 evidence=PredictionEvidence(

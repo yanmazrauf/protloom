@@ -267,6 +267,8 @@ class Prediction(_Contract):
     aspect: Aspect
     score: float = Field(ge=0, le=1)
     raw_score: float | None = Field(None, ge=0, le=1)
+    tabicl_score: float | None = Field(None, ge=0, le=1)
+    neighbor_score: float | None = Field(None, ge=0, le=1)
     score_kind: Literal["model_score"] = "model_score"
     propagated: bool = False
     rank: int = Field(ge=1)

@@ -527,3 +527,30 @@ def test_pu_bagging_averages_independent_contexts(snapshot):
         EngineQuery(vector=vector, sequence=sequence, accession=accession, aspects=[Aspect.MF])
     )
     assert len(calls) == 3
+
+
+def test_joint_ranking_uses_the_union_and_filters_known_terms(snapshot, method):
+    from protloom.engine.ranking import rank_predictions
+
+    state = make_state(snapshot, method, known=known_terms(snapshot, ROW, Aspect.MF))
+    aspect = Aspect.MF
+    engine = Engine(snapshot, method, ridge_scorer)
+    prepared = engine.prepare_aspect(state, aspect, method.context.policy)
+    votes = state.neighbor_scores(aspect, 10)
+    known = state.knowledge.closure[aspect]
+    candidates = [c for c in prepared.candidates if c.go_id not in votes]
+    assert candidates and votes.keys() - known
+    # Use one unvoted term so neighbor-only terms must enter after retrieval.
+    idx = prepared.candidates.index(candidates[0])
+    inputs = prepared.query_inputs
+    inputs.proto_cos = inputs.proto_cos[[idx]]
+    inputs.proto_support = inputs.proto_support[[idx]]
+    predictions = rank_predictions(state, candidates[:1], np.array([0.8]), inputs, None)
+    scores = {p.go_id: p for p in predictions}
+    assert set(scores) == (votes.keys() - known) | {candidates[0].go_id}
+    assert scores[candidates[0].go_id].score == 0.4
+    for term, prediction in scores.items():
+        assert prediction.neighbor_score == pytest.approx(votes.get(term, 0), abs=1e-6)
+        assert prediction.score == pytest.approx(
+            (prediction.tabicl_score + prediction.neighbor_score) / 2, abs=1.1e-6
+        )

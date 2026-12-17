@@ -401,6 +401,13 @@ def _policy_scores(
         a.aspect.value: a.context.model_dump(mode="json") if a.context else None
         for a in result.aspects
     }
+    for aspect in result.aspects:
+        if aspect.context:
+            contexts[aspect.aspect.value]["tabicl"] = {
+                p.go_id: p.tabicl_score
+                for p in aspect.predictions
+                if p.go_id in result.candidate_origins and p.tabicl_score is not None
+            }
     return scores, result.candidate_origins, channels, contexts
 
 

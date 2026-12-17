@@ -85,6 +85,8 @@ const prediction = z.object({
   aspect,
   score: z.number().min(0).max(1),
   raw_score: z.number().nullish(),
+  tabicl_score: z.number().min(0).max(1).nullish(),
+  neighbor_score: z.number().min(0).max(1).nullish(),
   score_kind: z.literal("model_score"),
   propagated: z.boolean(),
   rank: z.number().int().min(1),

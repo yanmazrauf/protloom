@@ -26,39 +26,10 @@ ROOT = Path("data/cafa5")
 SOURCE = Path("data/sources/swissprot-curated")
 ARCHIVE = Path("data/verification/cafa5-official-22381862/full_evaluation.tar.gz")
 SNAPSHOT = ROOT / "snapshots/yeast"
-OUTPUT = Path("results/cafa5")
-# Earlier development, holdout and official-subset checks.
-PILOTS = set(
-    [
-        "P53954",
-        "P00950",
-        "Q12172",
-        "Q08162",
-        "P53730",
-        "P14741",
-        "P00549",
-        "P53769",
-        "P46971",
-        "P00924",
-        "Q01846",
-        "P34166",
-        "Q12248",
-        "P19263",
-        "Q99383",
-        "P17255",
-        "P22219",
-        "P38824",
-        "P38736",
-        "Q3E772",
-        "P24869",
-        "P35718",
-        "P33301",
-        "P12753",
-        "Q07794",
-        "P21192",
-    ]
-)
-SIZE = 48
+OUTPUT = Path("results/holdout")
+COHORT = ROOT / "holdout"
+EXCLUDED = Path(__file__).resolve().parents[1] / "benchmarks/cafa5/excluded.txt"
+SIZE = 64
 
 
 def prepare() -> None:
@@ -74,45 +45,7 @@ def prepare() -> None:
             if keep:
                 out.write(line)
     ids = {r.accession for r in iter_fasta(fasta) if r.reviewed}
-    known: dict[str, set[str]] = defaultdict(set)
-    truth: dict[str, set[str]] = defaultdict(set)
-    with tarfile.open(ARCHIVE) as archive:
-        for name, store in [
-            ("known_t0.tsv", known),
-            ("eval_terms_partial_2025_03.tsv", truth),
-        ]:
-            handle = archive.extractfile("full_evaluation/" + name)
-            assert handle is not None
-            for line in handle:
-                protein, term, _ = line.decode().split()
-                if protein in ids:
-                    store[protein].add(term)
-        for name in ["go-basic.obo", "IA_t0.tsv"]:
-            handle = archive.extractfile("full_evaluation/" + name)
-            assert handle is not None
-            (ROOT / name).write_bytes(handle.read())
-
-    ontology = Ontology.from_obo(ROOT / "go-basic.obo")
-    eligible_counts = {}
-    for aspect in Aspect:
-        eligible = {}
-        for protein, labels in truth.items():
-            if protein in PILOTS:
-                continue
-            visible = known[protein]
-            novel = ontology.closure(labels) - ontology.closure(visible) - ROOTS
-            terms = {t for t in novel if ontology.aspect(t) == aspect}
-            if terms and any(ontology.aspect(t) == aspect for t in visible):
-                eligible[protein] = terms
-        eligible_counts[aspect.value] = len(eligible)
-        targets = sorted(eligible, key=sample_key)[:SIZE]
-        if len(targets) != SIZE:
-            raise ValueError("Insufficient eligible targets")
-        folder = ROOT / aspect.value
-        write_pairs(folder / "known.tsv", {p: known[p] for p in targets})
-        write_pairs(folder / "ground_truth.tsv", {p: eligible[p] for p in targets})
-        (folder / "targets.tsv").write_text("\n".join(targets) + "\n", encoding="ascii")
-
+    known = cohort(ids)
     # Admit only dated reference rows whose protein-term pair was already known at t0.
     gaf = ROOT / "reference.gaf.gz"
     with gzip.open(SOURCE / "yeast.gaf.gz", "rt") as source_gaf, gzip.open(gaf, "wt") as dst:
@@ -140,16 +73,62 @@ def prepare() -> None:
         MethodConfig(),
         cutoff="2023-01-01",
     )
-    (ROOT / "eligible.json").write_text(json.dumps(eligible_counts), encoding="ascii")
-    print(eligible_counts, report)
+    print(report)
+
+
+def cohort(ids: set[str]) -> dict[str, set[str]]:
+    known: dict[str, set[str]] = defaultdict(set)
+    truth: dict[str, set[str]] = defaultdict(set)
+    with tarfile.open(ARCHIVE) as archive:
+        for name, store in [
+            ("known_t0.tsv", known),
+            ("eval_terms_partial_2025_03.tsv", truth),
+        ]:
+            handle = archive.extractfile("full_evaluation/" + name)
+            assert handle is not None
+            for line in handle:
+                protein, term, _ = line.decode().split()
+                if protein in ids:
+                    store[protein].add(term)
+        for name in ["go-basic.obo", "IA_t0.tsv", "toi_2025_03.tsv"]:
+            handle = archive.extractfile("full_evaluation/" + name)
+            assert handle is not None
+            (ROOT / name).write_bytes(handle.read())
+
+    ontology = Ontology.from_obo(ROOT / "go-basic.obo")
+    excluded = set(EXCLUDED.read_text().split())
+    toi = set((ROOT / "toi_2025_03.tsv").read_text().split())
+    eligible_counts = {}
+    for aspect in Aspect:
+        eligible = {}
+        for protein, labels in truth.items():
+            if protein in excluded:
+                continue
+            visible = known[protein]
+            novel = ontology.closure(labels) - ontology.closure(visible) - ROOTS
+            terms = {t for t in novel & toi if ontology.aspect(t) == aspect}
+            if terms and any(ontology.aspect(t) == aspect for t in visible):
+                eligible[protein] = terms
+        eligible_counts[aspect.value] = len(eligible)
+        targets = sorted(eligible, key=sample_key)[:SIZE]
+        if len(targets) != SIZE:
+            raise ValueError("Insufficient eligible targets")
+        folder = COHORT / aspect.value
+        write_pairs(folder / "known.tsv", {p: known[p] for p in targets})
+        write_pairs(folder / "ground_truth.tsv", {p: eligible[p] for p in targets})
+        (folder / "targets.tsv").write_text("\n".join(targets) + "\n", encoding="ascii")
+
+    (COHORT / "eligible.json").write_text(json.dumps(eligible_counts), encoding="ascii")
+    print(eligible_counts)
+    return known
 
 
 def sample_key(accession: str) -> str:
-    return hashlib.sha256(f"protloom-cafa5-0:{accession}".encode()).hexdigest()
+    return hashlib.sha256(f"protloom-independent-pk:{accession}".encode()).hexdigest()
 
 
 def config(aspect: Aspect) -> RunConfig:
-    folder = ROOT / aspect.value
+    folder = COHORT / aspect.value
     return RunConfig(
         name=f"yeast-pk-{aspect.value}",
         snapshot=SNAPSHOT,
@@ -158,10 +137,10 @@ def config(aspect: Aspect) -> RunConfig:
         ground_truth=folder / "ground_truth.tsv",
         information_accretion=ROOT / "IA_t0.tsv",
         output=OUTPUT / aspect.value,
-        methods=["adaptive", "fixed", "knn_candidates", "knn", "frequency"],
+        methods=["adaptive", "knn", "frequency"],
         aspects=[aspect],
         model_dir=Path("models"),
-        method={"model": {"n_estimators": 1}},
+        method=MethodConfig.from_toml(Path("configs/method.toml")).model_dump(mode="json"),
     )
 
 
