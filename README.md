@@ -1,63 +1,53 @@
 # ProtLoom
 
-ProtLoom ranks additional [Gene Ontology (GO) terms](https://geneontology.org/) for a single
-protein. It uses the protein sequence, available annotations, and a versioned reference
-collection to propose terms in Molecular Function, Biological Process, and Cellular Component.
-The results list known annotations separately from predictions and show the evidence behind
-each prediction.
+ProtLoom ranks [Gene Ontology (GO)](https://geneontology.org/) terms that may be
+missing from a protein's annotations. It reports molecular function (MF), biological
+process (BP) and cellular component (CC) separately. Each result distinguishes
+recorded annotations, user assumptions and predictions.
 
-ProtLoom asks whether a frozen tabular model can rank missing annotations more effectively
-when its examples are chosen for the protein and the terms under consideration. For each GO
-aspect, it selects a small set of reference protein–term pairs based on the annotations already
-available and the similarity of nearby proteins. TabICLv2 scores the candidates using those
-examples without updating its pretrained weights.
-
-## System architecture
-
-![An MCP client turns a natural-language request into a structured protein query. The ProtLoom engine retrieves GO candidates, selects context adaptively, and scores feature tables with frozen TabICLv2. DuckDB, FAISS, and the GO graph are built from separate reference sources.](docs/protloom-architecture.svg)
+The research question is how the choice of examples affects the ranking. For each
+protein and GO aspect, ProtLoom selects reference examples and supplies them to
+a pretrained tabular model, **TabICLv2**. The examples change with the query.
+The model weights stay fixed.
 
 ## How it works
 
-1. **Resolve the query.** Use a UniProt accession, a protein or gene name (with organism
-   when needed), or, on deployments that accept sequence input, one amino-acid sequence in
-   plain text or single-record FASTA. ProtLoom reuses a stored ProtT5 embedding for an exact
-   sequence match when available. Encoding a new sequence requires an enabled runtime ProtT5
-   encoder verified against the reference embeddings. Users can supply GO terms as assumptions
-   and compare the rankings before and after adding them.
-2. **Retrieve candidate GO terms.** FAISS finds neighbors by cosine similarity between ProtT5
-   embeddings. Other candidates come from GO-term prototypes (average embeddings of reference
-   proteins with the term), annotation co-occurrence, and more specific terms in the GO graph.
-   Reciprocal rank fusion combines the source rankings. The candidate list excludes terms
-   already implied by the query's annotations and applies taxon constraints where available.
-3. **Select examples for the query.** The engine builds context pools from sequence neighbors,
-   proteins with shared annotations, and examples for each candidate term. It divides a fixed
-   row budget among the pools using annotation coverage and nearest-neighbor similarity. Reference
-   positives require experimental evidence by default. Unannotated pairs remain unlabeled.
-   Eligible unlabeled pairs can serve as provisional negatives during inference. Explicit GO
-   `NOT` annotations are excluded from the learning context.
-4. **Build features and rank predictions.** Context and query rows use the same features,
-   including sequence composition, PCA coordinates of ProtT5 embeddings, neighbor support, and
-   GO statistics. The engine hides annotations that imply a reference row's target and holds
-   out the query, selected context proteins, and their exact sequence matches from shared target
-   statistics. TabICLv2 takes the context labels separately from the features. The engine then
-   propagates scores to scored GO ancestors and returns ranked terms with evidence and snapshot
-   identifiers. The scores are intended for research prioritization and are uncalibrated.
+![A protein query and a reference snapshot feed the same engine. It retrieves GO terms, selects examples, builds feature tables and scores candidates with TabICLv2.](docs/protloom-architecture.svg)
 
-### Reference data
+**Input.** Enter a UniProt accession or a protein or gene name. Add the organism to
+resolve ambiguous names. Deployments with sequence input enabled also accept one
+amino acid sequence as plain text or FASTA. An exact sequence match can reuse a
+stored ProtT5 vector. New sequences require a compatible runtime encoder.
 
-A reference snapshot combines reviewed UniProtKB/Swiss-Prot proteins and published ProtT5
-embeddings, GO annotation files, and the GO ontology. DuckDB stores protein records and
-annotations. FAISS indexes the vectors for similarity search. Each request pins one snapshot,
-whose manifest records the source releases, checksums, and build settings. Deployments with
-live lookup enabled can use UniProt and QuickGO for public identifiers and current annotations.
-User sequences are never sent to those providers.
+**Reference data.** Each request uses one versioned snapshot. DuckDB stores reviewed
+UniProtKB/Swiss-Prot records and GO annotations. FAISS indexes ProtT5 vectors for
+cosine similarity search. The GO graph connects terms to their ancestors. When live
+lookup is enabled, UniProt and QuickGO can supply current records for public
+identifiers. ProtLoom never sends user sequences to these providers.
 
-Optional evidence channels are off by default. Structural evidence uses precomputed Foldseek
-matches from AlphaFold DB models with exact sequence identity to the corresponding reference
-protein. The experimental generative evidence channel requires an eligible, vetted catalog and
-ships without one. The engine records channel availability and continues when optional evidence
-is unavailable. See the [method notes](docs/method.md#multi-evidence-boundary-addendum-v12) and
-[data and model provenance](docs/provenance.md).
+### From a protein to a ranked list
+
+1. **Find candidate terms.** Combine rankings from similar proteins, term prototypes
+   (mean protein vectors) and annotation patterns using reciprocal rank fusion.
+   Include more specific terms from the GO graph and filter out terms already
+   implied by known annotations.
+2. **Select examples.** Choose protein–term pairs from sequence neighbors, proteins
+   with shared annotations and examples for individual candidates. By default,
+   positive examples require experimental evidence. Selected unlabeled pairs serve
+   as provisional negatives. Explicit GO `NOT` annotations are excluded.
+3. **Build matching tables.** Compute the same sequence, neighborhood and GO
+   features for examples and candidates. Hide each example's target annotation
+   and exclude the query, context proteins and exact sequence matches from
+   shared target statistics.
+4. **Score and report.** TabICLv2 scores candidates using the labeled examples.
+   A scored ancestor inherits a higher descendant score where applicable.
+   Results include supporting evidence and the snapshot ID. Scores express
+   relative priority and are uncalibrated.
+
+The [method guide](docs/method.md) describes selection rules, leakage controls and
+[two optional evidence sources](docs/method.md#optional-evidence). Structural
+matches and generative evidence are disabled by default. No approved generative
+catalog ships with the project.
 
 ## Use ProtLoom
 
@@ -73,50 +63,86 @@ clients can also display the embedded React analysis view.
 
 The [hosted endpoint on Modal](https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp)
 is configured for reviewed UniProt accessions and protein names. Public predictions reuse
-stored embeddings and share a quota of 12 model runs per UTC day. A full comparison can use
-two model runs. See the
+stored embeddings and share a quota of 12 model runs per UTC day. A comparison uses one
+baseline run and a second run when accepted assumptions change the input. See the
 [client setup and public access settings](docs/runbook.md#public-access).
 
 ### Run locally
 
-Install Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js with npm. Run these commands
-from the repository root in PowerShell. On macOS or Linux, use `npm` and export the same
-environment variables.
+This example uses synthetic data and runs without model weights or live lookups.
+Install Python 3.12, [uv](https://docs.astral.sh/uv/) and Node.js 22.13 or later
+with npm. From the repository root, build the view and prepare the demo data.
+
+```sh
+uv sync --frozen
+npm --prefix ui ci
+npm --prefix ui run build
+uv run python -m tests.snapshot_fixture --root data/demo-reference --publish
+```
+
+Start the MCP server in the same directory.
+
+**PowerShell** (use `npm.cmd` above if PowerShell blocks `npm`)
 
 ```powershell
-uv sync
-npm.cmd --prefix ui ci
-npm.cmd --prefix ui run build
-
-uv run python -m tests.snapshot_fixture --root data/demo-reference --publish
 $env:PROTLOOM_REFERENCE_ROOT = "data/demo-reference"
 $env:PROTLOOM_LIVE_PROVIDERS = "0"
 uv run python -m protloom.mcp.server
 ```
 
-Connect an MCP client to `http://127.0.0.1:8000/mcp`. Try `analyze_protein` with the synthetic
-accession `X0S000`. Search and annotation lookup work with prediction disabled. For local prediction,
+**macOS or Linux**
+
+```sh
+PROTLOOM_REFERENCE_ROOT=data/demo-reference PROTLOOM_LIVE_PROVIDERS=0 uv run python -m protloom.mcp.server
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp`. Call `analyze_protein`
+with the following arguments to inspect a synthetic record.
+
+```json
+{ "accession": "X0S000" }
+```
+
+The demo supports search and annotation lookup. For local prediction,
 install the `model` extra, prepare a real reference snapshot, obtain the pinned TabICLv2
 checkpoint, and enable `PROTLOOM_PREDICTION_ENABLED`. Follow the
 [local prediction setup](docs/runbook.md#local-prediction-setup).
 
-## Research
+## Evaluation
 
-The MCP service and the research runner use the same [prediction engine](src/protloom/engine).
-Research runs take an explicit research snapshot and run offline with respect to biological
-providers. Temporal experiments use time-filtered reference annotations and later annotations
-as evaluation targets. The runner compares context-selection policies and baselines, records
-candidate provenance and run settings, and can invoke the pinned CAFA evaluator.
+We tested ProtLoom with its eight production estimators on **250 proteins**
+from human, mouse, rat and budding yeast. We froze the reference on 4 November
+2026 and evaluated experimental annotations added by 2 December. Each target
+already had annotations in the GO aspect being evaluated.
 
-See the [research configurations](research/configs) and [method notes](docs/method.md).
+| GO aspect | Targets | ProtLoom Fmax | ProtT5 10-NN Fmax | Frequency Fmax |
+| --- | ---: | ---: | ---: | ---: |
+| Molecular function | 109 | 0.550 | 0.562 | 0.722 |
+| Biological process | 85 | 0.126 | 0.126 | 0.069 |
+| Cellular component | 80 | 0.313 | 0.286 | 0.202 |
+
+ProtLoom returned predictions for all 274 protein–aspect pairs. Its mean average
+precision was higher than 10-NN in all three aspects. The paired 95% intervals
+for both metrics included zero in every aspect, so the results do not establish
+an advantage over 10-NN. The molecular function ranking was sensitive to one
+publication that contributed annotations for 65 of 109 targets.
+
+On CPU, median prediction time per protein and aspect was 19.7–36.0 seconds
+for ProtLoom and 24–56 milliseconds for 10-NN with precomputed embeddings.
+For biological process, ProtLoom missed every new term for 21 of 85 proteins.
+An exploratory average of both methods' scores raised MAP in all three aspects
+but lowered cellular component Fmax relative to ProtLoom.
+The [study report](benchmarks/temporal) explains these findings and the limits
+of the four-week observation window.
+The [earlier CAFA5 comparison](benchmarks/cafa5) used a single estimator.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
-| [`src/protloom/`](src/protloom) | Science engine, reference preparation, and MCP service |
+| [`src/protloom/`](src/protloom) | [Service](src/protloom/service.py), [result formatting](src/protloom/results.py), prediction engine and reference preparation |
 | [`ui/`](ui) | Embedded React and TypeScript view |
-| [`research/`](research) | Temporal datasets, baselines, and evaluation runner |
+| [`research/`](research) | Temporal datasets, baselines and [evaluation](docs/evaluation.md) |
 | [`deployment/`](deployment) | Modal serving and owner-run maintenance jobs |
 | [`tests/`](tests) | Synthetic fixtures and verification suites |
 

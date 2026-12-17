@@ -1,4 +1,4 @@
-# Development-subset pilot for the v1.2 evidence arms (spec addendum §8). Same targets,
+# Development-subset pilot for optional evidence. Same targets,
 # snapshot, candidate limits, feature schema and context budget as pilot-yeast-modal.toml;
 # arms differ only in the evidence made available. The structure weight is a provisional
 # starting value, NOT tuned: select it on development data only and freeze it before any
@@ -6,13 +6,13 @@
 # therefore a retrospective, not time-blind, experiment. The artifact is built from the
 # active product snapshot; research-snapshot proteins whose sequence differs are dropped
 # (sequence-hash check), and channel availability per target is reported by evaluation.
-name = "pilot1-yeast-evidence"
+name = "pilot1-yeast-evidence-feature-v2"
 retrospective_evidence = true
 snapshot = "/data/research/snapshots/research-yeast-2022"
 targets = "/data/benchmarks/yeast-2022/targets.tsv"
 known = "/data/benchmarks/yeast-2022/known.tsv"
 ground_truth = "/data/benchmarks/yeast-2022/ground_truth.tsv"
-output = "/data/results/pilot1-yeast-evidence"
+output = "/data/results/pilot1-yeast-evidence-feature-v2"
 model_dir = "/data/models"
 limit_proteins = 200
 methods = [

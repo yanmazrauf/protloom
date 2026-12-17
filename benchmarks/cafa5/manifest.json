@@ -1,0 +1,58 @@
+{
+  "inputs_sha256": {
+    "full_evaluation.tar.gz": "b3ef78a05ea724232e5c03cfab57d7db33518e646c4ae464d386a7699d317394",
+    "proteins.fasta.gz": "ee99d69f61547d4730fb5e3f71fa574447fbf51f7e841704a3b0f18b98321ac5",
+    "yeast.gaf.gz": "16ee8094afad45106ac16a3a0c9564c9bef0000ab25286088e2dea397f43c3db",
+    "per-protein.h5": "626b118c1e1f07b6d841ff782ada6b30f869caaf390ae19459b918b93e57f03b",
+    "go-basic.obo": "0c0062efbb1b199a6a54e62c0c48ff0038d39173aecc7edfab66a20090d5ec2d"
+  },
+  "eligible": {
+    "MF": 744,
+    "BP": 1544,
+    "CC": 423
+  },
+  "source_sha256": "987dba431ec108bcb25ae0a6f99e97d4378c2713d019df8e46e2ec484baf4fc1",
+  "model": "TabICLClassifier:tabicl-classifier-v2-20260212.ckpt@sha256:bdc7dbd5e4ff",
+  "versions": {
+    "cafaeval": "1.2.1",
+    "duckdb": "2.0.1",
+    "faiss-cpu": "1.16.0",
+    "lightgbm": "4.7.0",
+    "numpy": "2.5.5",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "protloom": "0.1.0",
+    "python": "3.12.13",
+    "tabicl": "2.2.0",
+    "torch": "2.15.0"
+  },
+  "method_fingerprint": "b5047e401b7c4e90",
+  "files_sha256": {
+    "data/cafa5/MF/targets.tsv": "c110148f5ea3a6ecd04244fbda76eccd77f15cb9f736e88f4c975fa1097f9645",
+    "data/cafa5/MF/known.tsv": "3f7771fbfd543747e7264e6af4973b603b0ba83227e2ecdb77143bffffd9af81",
+    "data/cafa5/MF/ground_truth.tsv": "d179eb0af82b16095e027017728d53903036048cf085ecd49d0f4e4b4a9aac69",
+    "results/cafa5/MF/predictions/adaptive.tsv": "feeeda37e106cea334306d1191a28220f767c5b36d6416c139b828696af109c8",
+    "results/cafa5/MF/predictions/fixed.tsv": "64381ff49ca9b1441468da5f50501a88e915a1489972cdb1dbbf1ae557c196fa",
+    "results/cafa5/MF/predictions/frequency.tsv": "6c4ee0acf9398fb484bd7561bf60ea837e37aac0c69e2b11acb77ca7c6df4c18",
+    "results/cafa5/MF/predictions/knn.tsv": "7c1a90f3c2906c59c46fb2e6c6acb60d4e729feaabaf4ef6520a9d5ea52e30aa",
+    "results/cafa5/MF/predictions/knn_candidates.tsv": "1bef114c3815487357e619dc9645cd7f37e2d387352515111b333fd894a986ac",
+    "data/cafa5/BP/targets.tsv": "39be82487b541080dcc05184e5c049e6efdfac0463ad598bd686b2cfab98d7e3",
+    "data/cafa5/BP/known.tsv": "0ee7acc6725fc03574253e41016d6a699fd166033f55348dffa38ed8bdc85892",
+    "data/cafa5/BP/ground_truth.tsv": "5a32a3b7f9f1aab40fb8dad1e24f19a5d235f07c295af93e4bbae44f653093da",
+    "results/cafa5/BP/predictions/adaptive.tsv": "27b6e78c94ef4d70ee41cbe5e2ed1d28dd679ce7d01b23df605ff22c266163ed",
+    "results/cafa5/BP/predictions/fixed.tsv": "c00958430519af398dd3f7b4ff311f225b133d7f6d1cb5f46f84d09c261e3043",
+    "results/cafa5/BP/predictions/frequency.tsv": "c8b5d8d83ca95d8c3ebcfbfafb990005a47db377309ce8a86ca6e2b69f8e3236",
+    "results/cafa5/BP/predictions/knn.tsv": "174ff92ce69f76ade4730b9ea5c9212c4e16f0786608dd01036f05e843357d19",
+    "results/cafa5/BP/predictions/knn_candidates.tsv": "3430e056c6408038918e0468e158bb788fcd90cbfeecb395e6b658dea0317c4b",
+    "data/cafa5/CC/targets.tsv": "30766d0dcae80df9475b22c5b95d580ea89f78d904f4b586edbcf73a7df8c952",
+    "data/cafa5/CC/known.tsv": "7c48b9d8c0216fa64e303fffc75af1ce48b9d2e9856846a6f7baf0740195222b",
+    "data/cafa5/CC/ground_truth.tsv": "3b602e5c052bf03e0db1c547a0a2c6ed0c0301c3a128f0699582a11037dbec0c",
+    "results/cafa5/CC/predictions/adaptive.tsv": "b96a333bb6fa74e373f5beddd9e289d21717f251e36e3d8c25d51f848aabd4a4",
+    "results/cafa5/CC/predictions/fixed.tsv": "00952e20d0e980ac73480c3f33b12fdab7d906326644b0b65a36eb9b4ea2e5e9",
+    "results/cafa5/CC/predictions/frequency.tsv": "820feea6cc46a90310606f8647b5b0d622fb2cbe8b0b7af0a7b5512ebf71cf62",
+    "results/cafa5/CC/predictions/knn.tsv": "57ed3771b67bec8feacac92c064d4b79875b20d906913bc1e253aadd2e6a2e00",
+    "results/cafa5/CC/predictions/knn_candidates.tsv": "ae0352aa0c1956d63968c81e8e6fae21dcc693c78043939b532074ac65b4ce43",
+    "results/cafa5/external/all_evidence.tsv": "118ac0f31a161aa10d7c2117f8df39518cb7ecf797ae8a1738a40cf1600991f0",
+    "results/cafa5/external/blast.tsv": "570a736e81ebb0f8901c7fce77eb5feed5481525727dd4adb16a6a9763265466",
+    "results/cafa5/external/prott5_5.tsv": "7c22418f642f3871c9b40f4880f228f9db418789a58b603a066bbbb9c306effc"
+  }
+}

@@ -11,6 +11,8 @@ import hashlib
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock
+from typing import Any
 
 import numpy as np
 
@@ -29,8 +31,8 @@ class ModelUnavailableError(RuntimeError):
 class TabICLScorer:
     """Official ``tabicl.TabICLClassifier`` with a pinned local checkpoint.
 
-    A new estimator is created per call (no mutable estimator state shared across
-    requests); the checkpoint is read from local storage only, never downloaded here.
+    Each fit has a fresh estimator. Only the pretrained weights are retained, and
+    inference on them is serialized. The checkpoint is never downloaded here.
     """
 
     def __init__(
@@ -59,6 +61,37 @@ class TabICLScorer:
         self.batch_size = batch_size
         self.device = device
         self.seed = seed
+        self._lock = Lock()
+        self._pretrained: tuple[Any, dict[str, Any], Path] | None = None
+
+    def _new_estimator(self) -> Any:
+        from tabicl import TabICLClassifier
+
+        scorer = self
+
+        class ResidentClassifier(TabICLClassifier):
+            model_: Any
+            model_config_: dict[str, Any]
+            model_path_: Path
+
+            def _load_model(self) -> None:
+                # TabICL 2.2 calls this hook before fitting request-local preprocessing.
+                if scorer._pretrained is None:
+                    super()._load_model()
+                    scorer._pretrained = self.model_, self.model_config_, self.model_path_
+                else:
+                    self.model_, self.model_config_, self.model_path_ = scorer._pretrained
+
+        return ResidentClassifier(
+            n_estimators=self.n_estimators,
+            batch_size=self.batch_size,
+            model_path=self.checkpoint,
+            allow_auto_download=False,
+            device=self.device,
+            random_state=self.seed,
+            verbose=False,
+            kv_cache=False,
+        )
 
     @classmethod
     def from_config(cls, model_dir: Path, method: MethodConfig) -> TabICLScorer:
@@ -78,23 +111,14 @@ class TabICLScorer:
     def __call__(
         self, x_context: np.ndarray, y_context: np.ndarray, x_query: np.ndarray
     ) -> np.ndarray:
-        from tabicl import TabICLClassifier
-
         classes = set(np.unique(y_context).tolist())
         if classes != {0, 1}:
             raise ValueError("Context must contain both classes")
-        clf = TabICLClassifier(
-            n_estimators=self.n_estimators,
-            batch_size=self.batch_size,
-            model_path=self.checkpoint,
-            allow_auto_download=False,
-            device=self.device,
-            random_state=self.seed,
-            verbose=False,
-        )
+        clf = self._new_estimator()
         try:
-            clf.fit(x_context, y_context)
-            proba = clf.predict_proba(x_query)
+            with self._lock:
+                clf.fit(x_context, y_context)
+                proba = clf.predict_proba(x_query)
         except (RuntimeError, MemoryError) as exc:  # includes torch OOM
             log.error("TabICL inference failed: %s", type(exc).__name__)
             raise ModelUnavailableError("TabICL inference failed") from exc

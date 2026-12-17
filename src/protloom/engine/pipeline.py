@@ -225,14 +225,7 @@ class Engine:
         )
         structural_weight = self.structure_weight(state)
         cand_cols = np.asarray([c.col for c in candidates], dtype=np.int64)
-        query_inputs = compute_pair_inputs(
-            state,
-            aspect,
-            np.full(len(candidates), -1, dtype=np.int64),
-            cand_cols,
-            [state.knowledge] * len(candidates),
-        )
-        contexts = []
+        selections = []
         summary = None
         for bag in range(cfg.pu_bags):
             rows = build_pools(state, aspect, candidates, bag)
@@ -274,12 +267,33 @@ class Engine:
                     message=f"Context has {n_pos} positive and {n_neg} provisional negative "
                     f"rows; at least {cfg.min_rows_per_class} of each are required.",
                 )
+            selections.append(selection)
+        statistics_excluded = state.statistical_reference(
+            np.concatenate([selection.rows for selection in selections])
+        )
+        query_inputs = compute_pair_inputs(
+            state,
+            aspect,
+            np.full(len(candidates), -1, dtype=np.int64),
+            cand_cols,
+            [state.knowledge] * len(candidates),
+            statistics_excluded=statistics_excluded,
+        )
+        contexts = []
+        for selection in selections:
             visible = [
                 state.reference_visible(int(row), int(col), aspect, category)
                 for row, col in zip(selection.rows, selection.cols, strict=True)
             ]
             x_context = pair_features(
-                compute_pair_inputs(state, aspect, selection.rows, selection.cols, visible)
+                compute_pair_inputs(
+                    state,
+                    aspect,
+                    selection.rows,
+                    selection.cols,
+                    visible,
+                    statistics_excluded=statistics_excluded,
+                )
             )
             contexts.append((x_context, selection.y))
         assert summary is not None  # pu_bags >= 1

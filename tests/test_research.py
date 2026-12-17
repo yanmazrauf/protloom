@@ -4,13 +4,13 @@ import socket
 import pytest
 
 from protloom.config import MethodConfig
-from protloom.ontology import Ontology
+from protloom.ontology import Aspect, Ontology
 from research.datasets.benchmark import (
     load_benchmark,
     make_temporal_benchmark,
     mask_known,
 )
-from research.evaluation import evaluate_run, fmax_by_namespace, run_cafaeval
+from research.evaluation import diagnostics, evaluate_run, fmax_by_namespace, run_cafaeval
 from research.run_artifacts import RunArtifacts
 from research.runner import RunConfig, run
 from tests.conftest import ridge_scorer
@@ -66,6 +66,29 @@ name: c
 namespace: biological_process
 is_a: GO:0008150
 """
+
+
+def test_diagnostics_separates_candidates_and_scored_terms_and_groups_ties(tmp_path):
+    obo = tmp_path / "go.obo"
+    obo.write_text(TINY_OBO)
+    ontology = Ontology.from_obo(obo)
+    predictions = {"P1": {"GO:0000002": 0.5, "GO:0000003": 0.5, "GO:0008150": 1.0}}
+    truth = {"P1": {"GO:0000002"}, "P2": {"GO:0000003"}}
+    known = {"P1": {"GO:0000001"}}
+    candidates = {
+        "P1": {"GO:0000002": {"neighbor"}, "GO:0000003": {"neighbor"}},
+        "P2": {"GO:0000003": {"neighbor"}},
+    }
+
+    report = diagnostics(predictions, truth, known, ontology, Aspect.BP, 2, candidates=candidates)
+    assert report["candidate_recall_micro"] == 1.0
+    assert report["scored_recall_micro"] == 0.5
+    assert report["coverage"] == 0.5
+    assert report["precision_at_2"] == 0.25
+    assert report["mean_average_precision"] == 0.25  # A tied TP and FP, then an unscored TP.
+
+    untracked = diagnostics(predictions, truth, known, ontology, Aspect.BP, 2)
+    assert "candidate_recall_micro" not in untracked
 
 
 def test_official_evaluator_adapter_on_hand_checked_example(tmp_path):

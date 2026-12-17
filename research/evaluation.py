@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from contextlib import closing
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -107,22 +109,18 @@ def diagnostics(
     ontology: Ontology,
     aspect: Aspect,
     top_k: int,
+    *,
+    candidates: dict[str, dict[str, set[str]]] | None = None,
 ) -> dict[str, float]:
     """Secondary metrics over targets with ground truth in ``aspect``.
 
-    Truth is propagated (is_a/part_of) minus roots and minus known closure. Candidate
-    recall: fraction of truth terms that received any score. Coverage: fraction of
-    targets with at least one prediction. Absent predictions count as misses.
+    Truth is propagated (is_a/part_of) minus roots and known closure. Candidate recall
+    uses recorded proposals before scoring, when available. Scored recall uses the
+    returned scores. Tied scores enter average precision at the same threshold, and
+    unscored positives contribute no recall gain.
     """
-    recalls, precisions_k, recalls_k, aps, covered, candidate_hits, truth_total = (
-        [],
-        [],
-        [],
-        [],
-        0,
-        0,
-        0,
-    )
+    scored_recalls, candidate_recalls, precisions_k, recalls_k, aps = [], [], [], [], []
+    covered = scored_hits = candidate_hits = truth_total = 0
     for protein, terms in ground_truth.items():
         known_closure = ontology.closure(known.get(protein, set()))
         truth = {t for t in ontology.closure(terms) if ontology.aspect(t) == aspect} - ROOTS
@@ -132,30 +130,49 @@ def diagnostics(
         scores = {
             g: s
             for g, s in predictions.get(protein, {}).items()
-            if g in ontology.terms and ontology.aspect(g) == aspect and g not in known_closure
+            if g in ontology.terms
+            and ontology.aspect(g) == aspect
+            and g not in ROOTS
+            and g not in known_closure
         }
         covered += bool(scores)
         ranked = sorted(scores, key=lambda g: (-scores[g], g))
         hits = [g in truth for g in ranked]
-        candidate_hits += len(truth & set(scores))
+        positives_scored = sum(hits)
+        scored_hits += positives_scored
         truth_total += len(truth)
-        recalls.append(len(truth & set(scores)) / len(truth))
+        scored_recalls.append(positives_scored / len(truth))
+        if candidates is not None:
+            positives_proposed = len(truth.intersection(candidates.get(protein, {})))
+            candidate_hits += positives_proposed
+            candidate_recalls.append(positives_proposed / len(truth))
         precisions_k.append(sum(hits[:top_k]) / top_k)
         recalls_k.append(sum(hits[:top_k]) / len(truth))
-        cum = np.cumsum(hits) if hits else np.zeros(0)
-        aps.append(float(sum(cum[i] / (i + 1) for i, h in enumerate(hits) if h) / len(truth)))
-    n = len(recalls)
+        seen = true_positives = 0
+        ap = 0.0
+        for _, terms_at_score in groupby(ranked, key=scores.__getitem__):
+            tied = list(terms_at_score)
+            new_positives = sum(term in truth for term in tied)
+            seen += len(tied)
+            true_positives += new_positives
+            ap += (new_positives / len(truth)) * (true_positives / seen)
+        aps.append(ap)
+    n = len(scored_recalls)
     if n == 0:
         return {"targets": 0}
-    return {
+    report = {
         "targets": n,
         "coverage": covered / n,
-        "candidate_recall_micro": candidate_hits / truth_total,
-        "candidate_recall_macro": float(np.mean(recalls)),
+        "scored_recall_micro": scored_hits / truth_total,
+        "scored_recall_macro": float(np.mean(scored_recalls)),
         f"precision_at_{top_k}": float(np.mean(precisions_k)),
         f"recall_at_{top_k}": float(np.mean(recalls_k)),
         "mean_average_precision": float(np.mean(aps)),
     }
+    if candidates is not None:
+        report["candidate_recall_micro"] = candidate_hits / truth_total
+        report["candidate_recall_macro"] = float(np.mean(candidate_recalls))
+    return report
 
 
 def read_candidates(path: Path) -> dict[str, dict[str, set[str]]]:
@@ -363,9 +380,9 @@ def evaluate_run(run_dir: Path, config) -> dict:
     """Official metrics per method and knowledge category, diagnostics and bootstrap CIs."""
     from protloom.data.snapshots import Snapshot
 
-    snapshot = Snapshot(config.snapshot)
-    ontology = snapshot.ontology
-    obo = snapshot.path / "go-basic.obo"
+    with closing(Snapshot(config.snapshot)) as snapshot:
+        ontology = snapshot.ontology
+        obo = snapshot.path / "go-basic.obo"
     benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
     evaluated = set(benchmark.targets[: config.limit_proteins])
     benchmark.ground_truth = {
@@ -429,8 +446,9 @@ def evaluate_run(run_dir: Path, config) -> dict:
             if status == "available":
                 eligible_by_method[entry["method"]][source].add(entry["protein"])
     for name in config.methods:
-        cands = read_candidates(run_dir / "candidates" / f"{name}.tsv")
-        if cands:
+        candidate_file = run_dir / "candidates" / f"{name}.tsv"
+        cands = read_candidates(candidate_file) if candidate_file.is_file() else None
+        if cands is not None:
             report["source_recall"][name] = {
                 a.value: source_recall(
                     cands,
@@ -442,11 +460,16 @@ def evaluate_run(run_dir: Path, config) -> dict:
                 )
                 for a in config.aspects
             }
-    for name in config.methods:
         preds = read_predictions(pred_dir / f"{name}.tsv")
         report["diagnostics"][name] = {
             a.value: diagnostics(
-                preds, benchmark.ground_truth, benchmark.known, ontology, a, config.evaluation.top_k
+                preds,
+                benchmark.ground_truth,
+                benchmark.known,
+                ontology,
+                a,
+                config.evaluation.top_k,
+                candidates=cands,
             )
             for a in config.aspects
         }
@@ -488,5 +511,4 @@ def evaluate_run(run_dir: Path, config) -> dict:
     (run_dir / "metrics.json").write_text(
         json.dumps(report, indent=2, sort_keys=True), encoding="utf-8"
     )
-    snapshot.close()
     return report

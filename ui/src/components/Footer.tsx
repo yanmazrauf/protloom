@@ -9,7 +9,10 @@ export function Footer({ analysis, onExport, exportNote }: { analysis: Analysis;
         <details className="disclosure">
           <summary>Data and model details</summary>
           <p className="muted">
-            Snapshot {v.snapshot_id} ({v.snapshot_kind}{v.snapshot_cutoff ? `, ${v.snapshot_cutoff}` : ""})
+            Snapshot {v.snapshot_id} ({v.snapshot_kind})
+            {v.uniprot_release ? ` · UniProt ${v.uniprot_release}` : ""}
+            {v.snapshot_cutoff ? ` · Annotation cutoff ${v.snapshot_cutoff}` : ""}
+            {v.snapshot_created_at ? ` · Built ${v.snapshot_created_at.slice(0, 10)}` : ""}
             {v.selection_policy ? ` · ${v.selection_policy} context` : ""}
             {v.model ? ` · ${v.model}` : ""}
           </p>

@@ -78,7 +78,7 @@ markers = [
 [tool.mypy]
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-files = ["src/protloom"]
+files = ["src/protloom", "research"]
 warn_unused_ignores = true
 no_implicit_optional = true
 

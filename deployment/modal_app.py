@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 import modal
+from modal.exception import FunctionTimeoutError
+
+from protloom.config import MethodConfig
 
 APP_NAME = "protloom"
 VOLUME_NAME = "protloom-data"
@@ -18,6 +22,7 @@ UI_HTML = REPO / "src" / "protloom" / "mcp" / "static" / "analysis.html"
 
 WORKER_GPU = os.environ.get("PROTLOOM_WORKER_GPU", "L4") or None
 WORKER_CPU, WORKER_MEMORY_MB, WORKER_TIMEOUT_S = 4.0, 16384, 300
+MAX_SERVING_TIMEOUT_S = 140.0
 
 app = modal.App(APP_NAME)
 volume = modal.Volume.from_name(VOLUME_NAME)
@@ -61,31 +66,46 @@ worker_image = _base.uv_sync(
 class Worker:
     @modal.enter()
     def load(self) -> None:
-        from protloom.config import MethodConfig
         from protloom.data.snapshots import SnapshotRegistry
         from protloom.inference import model_backend
 
         root = Path(DATA)
-        self.backend = model_backend(SnapshotRegistry(root), MethodConfig(), root / "models")
+        registry = SnapshotRegistry(root)
+
+        @lru_cache(maxsize=1)
+        def backend(method_json: str):
+            return model_backend(
+                registry, MethodConfig.model_validate_json(method_json), root / "models"
+            )
+
+        self.backend = backend
 
     @modal.method()
-    def predict(self, payload: dict) -> dict:
+    def predict(self, payload: dict, method_json: str) -> dict:
         from protloom.data.snapshots import snapshot_path
         from protloom.inference import PredictionRequest
 
         request = PredictionRequest.model_validate(payload)
         if not snapshot_path(Path(DATA), request.snapshot_id).exists():
             volume.reload()
-        return self.backend(request).model_dump(mode="json")
+        return self.backend(method_json)(request).model_dump(mode="json")
 
 
-def _remote_backend():
+def _remote_backend(method: MethodConfig):
     from protloom.inference import PredictionRequest, PredictionResponse
 
+    method_json = method.model_dump_json()
+
     def backend(request: PredictionRequest) -> PredictionResponse:
-        return PredictionResponse.model_validate(
-            Worker().predict.remote(request.model_dump(mode="json"))
-        )
+        call = Worker().predict.spawn(request.model_dump(mode="json"), method_json)
+        try:
+            response = call.get(timeout=request.timeout_s)
+        except FunctionTimeoutError as exc:
+            raise TimeoutError from exc
+        except TimeoutError:
+            call.cancel(terminate_containers=True)
+            raise
+        return PredictionResponse.model_validate(response)
 
     return backend
 
@@ -118,12 +138,18 @@ def mcp():
 
     settings = RuntimeSettings.from_env()
     public = os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1"
-    settings = settings.model_copy(update={"public_serving": public})
+    settings = settings.model_copy(
+        update={
+            "public_serving": public,
+            "request_timeout_s": min(settings.request_timeout_s, MAX_SERVING_TIMEOUT_S),
+        }
+    )
+    backend = _remote_backend(settings.load_method_config())
     if not public:
-        return create_app(settings, backend=_remote_backend())
+        return create_app(settings, backend=backend)
     quota = modal.Dict.from_name("protloom-public-quota", create_if_missing=True)
     return create_app(
         settings,
-        backend=_remote_backend(),
+        backend=backend,
         reserve_prediction=lambda: _reserve_public_prediction(quota),
     )

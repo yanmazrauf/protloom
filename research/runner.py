@@ -228,7 +228,7 @@ def _run_snapshot(
     checkpoint_every: int,
 ) -> Path:
     if snapshot.manifest.kind not in {"research", "synthetic_fixture"}:
-        raise ValueError("Research runs must use a research (or fixture/subset) snapshot")
+        raise ValueError("Research runs require a research or synthetic_fixture snapshot")
     method_cfg = MethodConfig.model_validate(config.method)
     benchmark = load_benchmark(config.targets, config.known, config.ground_truth)
     targets = benchmark.targets[: config.limit_proteins]

@@ -1,9 +1,11 @@
 import gzip
+import hashlib
 import json
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
+import httpx
 import numpy as np
 import pytest
 
@@ -286,6 +288,36 @@ def test_download_refuses_non_allowlisted_urls(tmp_path):
             download(url, tmp_path / "x")
 
 
+@pytest.mark.parametrize("verified_partial", [False, True])
+def test_download_checks_partial_when_range_is_unsatisfiable(
+    tmp_path, monkeypatch, verified_partial
+):
+    dest = tmp_path / "reference.gz"
+    partial = dest.with_suffix(".gz.part")
+    body = b"current"
+    partial.write_bytes(body if verified_partial else b"older and larger")
+    offset = partial.stat().st_size
+    ranges = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requested_range = request.headers.get("Range")
+        ranges.append(requested_range)
+        if requested_range:
+            return httpx.Response(416, headers={"Content-Range": f"bytes */{len(body)}"})
+        return httpx.Response(200, content=body)
+
+    expected = hashlib.sha256(body).hexdigest()
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(httpx, "stream", client.stream)
+        digest = download(
+            "https://ftp.uniprot.org/reference.gz", dest, expected if verified_partial else None
+        )
+    assert digest == expected
+    assert ranges == ([f"bytes={offset}-"] if verified_partial else [f"bytes={offset}-", None])
+    assert dest.read_bytes() == body
+    assert not partial.exists()
+
+
 def test_fasta_iterator_handles_wrapped_sequences(tmp_path):
     path = tmp_path / "x.fasta"
     path.write_text(
@@ -340,3 +372,23 @@ def test_download_sources_reuses_unchanged_files(tmp_path, monkeypatch):
     assert len(calls) == first  # nothing re-downloaded
     record = json.loads((tmp_path / "sources.json").read_text())
     assert any("goa_yeast.gaf.gz" in f["url"] for f in record["files"])
+
+
+def test_swissprot_recipe_keeps_whole_goa_and_pinned_model_organism_files(tmp_path, monkeypatch):
+    from protloom.data import preparation as prep
+
+    def download(url, dest):
+        dest.write_text("UniProt Release 2026_04" if dest.name == "reldate.txt" else url)
+        return prep.sha256_file(dest)
+
+    monkeypatch.setattr(prep, "download", download)
+    prep.download_sources(tmp_path, "swissprot", go_release="2026-08-05")
+    sources = prep.SourceFiles.from_download(tmp_path)
+    assert sources.uniprot_release == "2026_04"
+    assert len(sources.gaf) == 1 + len(prep.MODEL_ORGANISM_GAFS)
+    urls = {record.name: record.url for record in sources.records}
+    assert urls["gaf"] == prep.GOA_UNIPROT
+    assert urls["gaf_mouse"] == (
+        "https://release.geneontology.org/2026-08-05/annotations/gaf/MOUSE-uniprot.gaf.gz"
+    )
+    assert urls["obo"].endswith("/2026-08-05/ontology/go-basic.obo")

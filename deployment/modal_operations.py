@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -79,13 +80,13 @@ def _compatibility(sources: Path) -> dict | None:
     return {**result, "verdict": compatibility_verdict(result)}
 
 
-def _sources(subset: str) -> Path:
+def _sources(subset: str, go_release: str) -> Path:
     from protloom.data.preparation import download_sources
 
     # Always reconcile with the expected URLs: unchanged files are reused, files whose
     # source URL changed (or that are missing/corrupt) are downloaded again.
     sources = Path(DATA) / "sources" / subset
-    download_sources(sources, subset)
+    download_sources(sources, subset, go_release=go_release or None)
     volume.commit()
     return sources
 
@@ -99,7 +100,14 @@ def _sources(subset: str) -> Path:
     timeout=6 * 3600,
     retries=0,
 )
-def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: str = "") -> dict:
+def operate(
+    action: str,
+    subset: str = "yeast",
+    snapshot_id: str = "",
+    cutoff: str = "",
+    go_release: str = "",
+    code_commit: str | None = None,
+) -> dict:
     """Single-writer maintenance on the data volume. Commits only complete artifacts."""
     from dataclasses import asdict
 
@@ -141,10 +149,10 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
             "prott5": sorted(p.name for p in (root / "models" / "prott5").iterdir()),
         }
     if action == "build-snapshot":
-        sources = _sources(subset)
+        sources = _sources(subset, go_release)
         compat = _compatibility(sources)
         sid = snapshot_id or f"{subset}-{stamp}"
-        kind = "production" if subset == "full" else "real_subset"
+        kind = "production" if subset in {"full", "swissprot"} else "real_subset"
         path, plan = sync.apply_update(
             root,
             sources,
@@ -152,13 +160,13 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
             method,
             kind=kind,
             compatibility=compat["verdict"] if compat else None,
+            code_commit=code_commit,
         )
-        snapshots.publish(root, sid)
         volume.commit()
         manifest = snapshots.read_manifest(path)
         return {
             "snapshot": sid,
-            "published": True,
+            "published": False,
             "counts": manifest.counts,
             "coverage": manifest.coverage,
             "compatibility": compat,
@@ -167,13 +175,9 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
     if action == "build-research":
         if not cutoff:
             raise ValueError("--cutoff YYYY-MM-DD is required for build-research")
-        sources = _sources(subset)
-        product = snapshots.active_snapshot_id(root)
-        compat = (
-            snapshots.read_manifest(snapshots.snapshot_path(root, product)).encoder.compatibility
-            if product
-            else None
-        )
+        if subset == "swissprot":
+            raise ValueError("Select a single-GAF source for a temporal benchmark.")
+        sources = _sources(subset, go_release)
         year = cutoff[:4]
         sid = snapshot_id or f"research-{subset}-{year}"
         research_root = root / "research"
@@ -184,8 +188,8 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
                 sid,
                 method,
                 kind="research",
-                compatibility=compat,
                 cutoff=cutoff,
+                code_commit=code_commit,
             )
         path = snapshots.snapshot_path(research_root, sid)
         bench = make_temporal_benchmark(
@@ -203,6 +207,14 @@ def operate(action: str, subset: str = "yeast", snapshot_id: str = "", cutoff: s
             "future_annotations": sum(len(v) for v in bench.ground_truth.values()),
         }
     if action == "publish":
+        previous = snapshots.active_snapshot_id(root)
+        if previous:
+            current = snapshots.read_manifest(snapshots.snapshot_path(root, previous))
+            candidate = snapshots.read_manifest(snapshots.snapshot_path(root, snapshot_id))
+            if "taxonomy.json" in current.artifacts and "taxonomy.json" not in candidate.artifacts:
+                raise ValueError(
+                    "The candidate is missing taxonomy constraints used in production."
+                )
         snapshots.publish(root, snapshot_id)
         volume.commit()
         return {"active": snapshot_id}
@@ -314,18 +326,18 @@ def build_structures(version: str = "") -> dict:
     timeout=900,
     retries=0,
 )
-def smoke(accession: str = "") -> dict:
-    """Run a single model-backed analysis against the active snapshot before deployment."""
+def smoke(accession: str = "", snapshot_id: str = "") -> dict:
+    """Run one reference-backed prediction against a staged or active snapshot."""
     from protloom.config import MethodConfig, RuntimeSettings
     from protloom.data.snapshots import SnapshotRegistry
     from protloom.inference import model_backend
-    from protloom.providers.quickgo import QuickGOClient
-    from protloom.providers.uniprot import UniProtClient
-    from protloom.schemas import ProteinQuery
+    from protloom.schemas import ProteinQuery, Status
     from protloom.service import ProtLoomService
 
-    settings = RuntimeSettings.from_env().model_copy(update={"prediction_enabled": True})
-    registry = SnapshotRegistry(Path(DATA))
+    settings = RuntimeSettings.from_env().model_copy(
+        update={"prediction_enabled": True, "live_providers": False, "request_timeout_s": 840.0}
+    )
+    registry = SnapshotRegistry(Path(DATA), active_override=snapshot_id or None)
     if not accession:
         snapshot = registry.get(registry.active_id() or "")
         rows = snapshot.labels.direct.getnnz(axis=1)
@@ -337,10 +349,10 @@ def smoke(accession: str = "") -> dict:
         method,
         registry,
         model_backend(registry, method, Path(DATA) / "models"),
-        uniprot=UniProtClient(),
-        quickgo=QuickGOClient(),
     )
     result = service.predict(ProteinQuery(accession=accession, limit=10))
+    if result.status != Status.OK or not any(a.predictions for a in result.predictions):
+        raise RuntimeError(f"Model smoke test failed with status {result.status.value}")
     return json.loads(result.model_dump_json())
 
 
@@ -399,6 +411,20 @@ COSTLY = {
 }
 
 
+def _source_commit() -> str | None:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],  # noqa: S607 - fixed arguments
+            cwd=REPO,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 @app.local_entrypoint()
 def main(
     action: str = "readiness",
@@ -409,6 +435,7 @@ def main(
     confirm_budget: bool = False,
     out: str = "",
     config: str = "pilot-yeast-modal.toml",
+    go_release: str = "",
 ) -> None:
     if action in COSTLY and not confirm_budget:
         raise SystemExit(
@@ -418,7 +445,7 @@ def main(
     if action == "publish" and not snapshot_id:
         raise SystemExit("--snapshot-id is required for publish")
     if action == "smoke":
-        result = smoke.remote(accession)
+        result = smoke.remote(accession, snapshot_id)
     elif action == "pilot":
         result = pilot.remote(config)
     elif action == "evaluate":
@@ -426,7 +453,8 @@ def main(
     elif action == "build-structures":
         result = build_structures.remote(snapshot_id)
     else:
-        result = operate.remote(action, subset, snapshot_id, cutoff)
+        commit = _source_commit() if action in {"build-snapshot", "build-research"} else None
+        result = operate.remote(action, subset, snapshot_id, cutoff, go_release, commit)
     text = json.dumps(result, indent=2, default=str)
     print(text)
     if out:

@@ -1,14 +1,13 @@
-// Runtime validation of untrusted tool results. Mirrors protloom/schemas.py (SCHEMA_VERSION 1.0);
-// the Python and UI test suites both validate the same fixtures to keep them aligned.
 import { z } from "zod";
 
 export const SCHEMA_VERSION = "1.1";
 
-const aspect = z.enum(["MF", "BP", "CC"]);
+export const ASPECTS = ["MF", "BP", "CC"] as const;
+const aspect = z.enum(ASPECTS);
 export const ASPECT_NAMES = {
   MF: "Molecular function",
   BP: "Biological process",
-  CC: "Cellular location",
+  CC: "Cellular component",
 } as const;
 const status = z.enum([
   "ok",
@@ -144,6 +143,8 @@ const versions = z.object({
   schema_version: z.string(),
   snapshot_id: z.string(),
   snapshot_cutoff: z.string().nullish(),
+  snapshot_created_at: z.string().nullish(),
+  uniprot_release: z.string().nullish(),
   snapshot_kind: z.enum(["production", "research", "synthetic_fixture", "real_subset"]),
   method_fingerprint: z.string().nullish(),
   selection_policy: z.string().nullish(),
@@ -156,6 +157,11 @@ export const analysisSchema = z.object({
   message: z.string().nullish(),
   protein: protein.nullish(),
   known_annotations: z.array(annotation),
+  annotation_counts: z.object({
+    MF: z.object({ total: z.number(), experimental: z.number() }),
+    BP: z.object({ total: z.number(), experimental: z.number() }),
+    CC: z.object({ total: z.number(), experimental: z.number() }),
+  }).nullish(),
   assumptions: z.array(annotation),
   rejected_assumptions: z.array(z.string()),
   predictions: z.array(aspectPredictions),

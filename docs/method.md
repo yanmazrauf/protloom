@@ -1,9 +1,8 @@
-# Method implementation notes
+# Prediction method
 
-This file maps the specification (§5) to code and records deliberate choices and
-deviations. The numeric defaults are provisional starting points
-(`configs/method.toml`). Tune them on validation data only, and freeze them before the
-held-out evaluation.
+The MCP service and research runner share the engine in `src/protloom/engine`.
+The [method configuration](../configs/method.toml) contains the defaults. Tune these
+settings on validation data and freeze them before held-out evaluation.
 
 ## Flow (`engine/pipeline.py`)
 
@@ -25,7 +24,7 @@ held-out evaluation.
    visible leaves. They are fused by RRF (k=60) with a per-source diversity quota, up to
    128 candidates. Known closure, roots and terms under a query NOT annotation are removed
    from the novel pool.
-4. **Pools and labels** (`engine/context.py`, `engine/labels.py`).
+4. **Pools and labels** (`engine/context_pool.py`, `engine/labels.py`).
    - The *sequence* pool pairs query neighbors with candidates.
    - The *annotation* pool pairs proteins sharing the 8 most specific visible terms with
      candidates.
@@ -49,33 +48,41 @@ held-out evaluation.
 6. **Features** (`engine/features.py`). There are 53 protein descriptors (log length, 20
    amino-acid fractions, 32 PCA components fitted on reference vectors only) and 22 pair
    features: neighborhood, function, visible-knowledge and missingness flags. The builder
-   is identical for context and query rows.
-7. **Prediction** (`engine/predictor.py`). The official `TabICLClassifier` is created
-   fresh per call with a local, digest-verified checkpoint. The score is the probability
+   is identical for context and query rows. Evidence presence is encoded the same way in
+   both. Evidence reliability still informs adaptive selection through the knowledge scalar.
+7. **Prediction** (`engine/predictor.py`). Candidate terms for one aspect are scored
+   together using the selected context rows. The official `TabICLClassifier` is created
+   fresh per fit. The scorer reuses the digest-verified weights within a worker and
+   discards fit-specific preprocessing after each call. The raw score is the probability
    of class `1`, located through `classes_`. PU bagging (`pu_bags`) averages independent
    unlabeled subsamples. Scores propagate to scored ancestors as the maximum of their
-   descendants; raw scores are kept and propagation is flagged.
+   descendants. Results retain the raw score and flag propagation. Model scores rank
+   candidates and are uncalibrated. The research evaluator can choose a release threshold
+   on a separate development run and measure its precision and coverage on the holdout.
 
 ## Leakage controls (tested in `tests/test_engine.py`)
 
 - The visible knowledge of a reference row hides every asserted annotation that entails
   the target. Its closure is then recomputed from what remains. The mask depends only on
   `(seed, protein, aspect)` and per-term hashes.
-- All target statistics are leave-out with respect to the row's protein and the excluded
-  rows: prototype sums and support, term counts, frequency/IC denominators and
-  co-occurrence. Prototypes subtract exact sums; counts subtract exact memberships.
+- The selected context proteins, their exact sequence matches and the request's excluded
+  proteins are held out of a shared statistical reference per GO aspect. This reference
+  supplies prototype sums and support, term frequencies, IC denominators and co-occurrence
+  for every context bag and for the query. Per-row leave-one-out counts would otherwise give
+  positives and unlabeled examples for a given term different counts purely because of their labels.
 - `test_hidden_label_cannot_change_reference_features` builds two snapshots that differ
   only in one annotation. It asserts that the feature vector of that row is identical in
   both.
+- `test_mixed_labels_and_query_share_target_statistics` verifies matching frequency,
+  specificity and prototype support across all three row roles for the same term.
 - Neither the knowledge scalar k nor any calibration constant is a feature; they affect
   allocation only.
 
-## Multi-evidence boundary (addendum v1.2)
+## Optional evidence
 
-Every candidate source now emits typed `EvidenceRecord`s (`engine/evidence.py`): source,
+Each candidate source emits typed `EvidenceRecord`s (`engine/evidence.py`): source,
 GO term, score, score kind, rank, source version, supporting accessions and limitations.
-Reciprocal rank fusion and the per-source quota are unchanged; they consume the ranked
-column lists of each source, so fusion cannot see raw scores of different kinds.
+Reciprocal rank fusion combines the ranked lists within candidate limits.
 
 - **Optional channels** (`structure`, `generative`) are resolved once per snapshot and
   artifact version (`resolve_optional_evidence`, cached on the snapshot). Resolution never
@@ -108,42 +115,30 @@ column lists of each source, so fusion cannot see raw scores of different kinds.
   descendants. No generator runs in the product: there is no endpoint, and nothing is
   sent to an external model. Results always carry `requested_mode` and `effective_mode`;
   comparisons require the same effective mode.
-- **Default path unchanged.** `tests/fixtures/golden_default_path.json` stores outputs from
-  before v1.2 for 12 cases. Tests require identical candidates, provenance, context and
-  ordering across distinct golden scores. Native BLAS differences allow one unit in the
-  sixth decimal of the test scorer and permutations within a recorded tie.
+- **Default-path regression fixture.** `tests/fixtures/golden_default_path.json` records
+  the synthetic test scorer's outputs for 12 cases with optional evidence
+  disabled. The test checks term IDs, evidence origins, context counts and ranking.
+  Native BLAS differences allow one unit in the sixth decimal of the score and
+  permutations within a recorded tie.
 
-Research arms are named `<policy>[+structure-fixed|+structure-adaptive][+generative]`
-(`research/runner.py`). Each run writes `candidates/<method>.tsv`, records channel status
-per target, and the evaluation reports channel availability and per-source candidate
-recall over all targets and over the eligible subset. CAFA reports include weighted
-F-max and S-min when the official evaluator receives an information-accretion
-table. S-min is omitted per method and aspect when the evaluator did not compute it.
+## Research evaluation
 
-A run using the official target files with a reference reconstructed from a newer
-GOA release is a retrospective comparison. Record the GOA and sequence source
-releases and the cutoff alongside the official evaluator and target data version.
+See [Evaluation](evaluation.md) for the metrics, retrospective checks and synthetic
+example. Both the service and the research runner use the same feature builder.
 
-## Deviations and open points
+## Implementation boundaries
 
-- **Cross-fitting.** Exact leave-one-out (spec-permitted) replaces group cross-fitting.
-  Homolog-level grouping is applied only to identical sequences. A homology-controlled
-  benchmark (MMseqs2 identity strata) is a separate research protocol that has not been
-  implemented yet.
+- **Prototype availability.** Holding out context proteins can leave rare terms below the
+  minimum prototype support. Report the share of query candidates with a missing prototype
+  by GO aspect and reference support in the yeast pilot.
 - **Residual asymmetry.** A positive reference row loses at least one asserted
   annotation, the hidden target, so its visible count is slightly lower than a comparable
-  negative's. This mirrors the temporal setting, but it should be checked in Pilot 1, for
+  negative's. This mirrors the temporal setting, but it should be checked in the pilot, for
   example by comparing feature distributions by class.
-- **NetworkX not used.** Ontology closure uses plain dictionaries with cached ancestor
-  sets, which is simpler and faster. The ontology code needs no graph library.
 - **Annotation display.** Live annotations come from QuickGO. Isoform accessions are not
   resolved automatically; users provide the isoform sequence instead.
-- **Neighbor features** are computed on the fly per request (cached within the request).
-  Precomputed reference neighbor lists are a candidate optimization once profiled.
-- **TypeScript 5.9** is used for the UI. TypeScript 7.0 (the native compiler) was
-  available but not needed.
-- **Selector comparisons.** The standard deployment retains its golden-tested adaptive
-  allocation. The v1.2 evidence pilot uses the `coverage` arm to score a bounded pool
+- **Selector comparisons.** The standard configuration retains the adaptive `legacy`
+  selector pending a held-out comparison with shared target statistics. The `coverage` arm scores a bounded pool
   by relevance, maximum nonnegative embedding cosine to selected proteins, and
   diminishing coverage of candidate/label strata. A row with multiple source memberships
   consumes one quota. The `mmr`, `adaptive_redundancy` and `fixed_coverage` controls
@@ -162,7 +157,4 @@ releases and the cutoff alongside the official evaluator and target data version
 - **Structure experiments are retrospective.** AlphaFold DB is a current release, so
   structural evidence is not time-blind in temporal benchmarks. Results must be reported
   as such.
-- **ESM-C** embedding evidence is deferred, following the addendum's pilot order.
-- **ProDiT** (generative source) artifacts, license and contents have not been verified.
-  The generative channel therefore has no production catalog and stays fail-closed. Only
-  synthetic catalogs are used, and only in tests.
+- **Generative catalogs.** Serving has no approved catalog. Tests use synthetic catalogs.

@@ -13,6 +13,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -21,6 +22,9 @@ from protloom.engine.candidates import generate_candidates
 from protloom.engine.knowledge import KnownTerm
 from protloom.engine.pipeline import AspectInputs, Engine, EngineQuery
 from protloom.ontology import ROOTS, Aspect
+
+if TYPE_CHECKING:
+    from lightgbm import LGBMClassifier
 
 Scores = dict[str, float]
 
@@ -76,7 +80,7 @@ class LightGBMBaseline:
     engine: Engine
     n_pseudo_queries: int = 100
     seed: int = 0
-    models: dict[Aspect, object] = field(default_factory=dict)
+    models: dict[Aspect, LGBMClassifier] = field(default_factory=dict)
     training_seconds: dict[str, float] = field(default_factory=dict)
     training_rows: dict[str, int] = field(default_factory=dict)
 
@@ -125,7 +129,7 @@ class LightGBMBaseline:
         prepared = engine.prepare_aspect(engine.request_state(query), aspect, SelectionPolicy.FIXED)
         if not isinstance(prepared, AspectInputs):
             return {}
-        proba = model.predict_proba(prepared.x_query)[:, list(model.classes_).index(1)]
+        proba = np.asarray(model.predict_proba(prepared.x_query))[:, list(model.classes_).index(1)]
         return {c.go_id: float(s) for c, s in zip(prepared.candidates, proba, strict=True)}
 
 

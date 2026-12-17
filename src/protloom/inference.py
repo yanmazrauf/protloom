@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock
 from typing import Literal, Protocol
 
 import numpy as np
@@ -43,6 +44,7 @@ class PredictionRequest(BaseModel):
     generative_enrichment: bool = False  # requested by the user
     generative_allowed: bool = False  # server-side capability decision (never client-set)
     reference_embedding_only: bool = False
+    timeout_s: float | None = Field(default=None, gt=0)
 
 
 class PredictionResponse(BaseModel):
@@ -70,7 +72,9 @@ def snapshot_versions(
     m = snapshot.manifest
     return Versions(
         snapshot_id=m.snapshot_id,
-        snapshot_cutoff=m.cutoff or m.created_at[:10],
+        snapshot_cutoff=m.cutoff,
+        snapshot_created_at=m.created_at,
+        uniprot_release=m.build_parameters.get("uniprot_release"),
         snapshot_kind=m.kind,
         method_fingerprint=method.fingerprint() if method else None,
         selection_policy=method.context.policy.value if method else None,
@@ -85,14 +89,26 @@ def model_backend(
     """Create the same local-checkpoint backend for the MCP process and Modal worker."""
     from protloom.providers.prott5 import ProtT5Encoder
 
+    model_lock = Lock()
+    scorer: TabICLScorer | None = None
+    encoder: ProtT5Encoder | None = None
+
+    def get_scorer() -> TabICLScorer:
+        nonlocal scorer
+        with model_lock:
+            if scorer is None:
+                scorer = TabICLScorer.from_config(model_dir, method)
+            return scorer
+
+    def get_encoder() -> ProtT5Encoder:
+        nonlocal encoder
+        with model_lock:
+            if encoder is None:
+                encoder = ProtT5Encoder(model_dir / "prott5")
+            return encoder
+
     def predict(request: PredictionRequest) -> PredictionResponse:
-        return run_prediction(
-            request,
-            registry,
-            method,
-            lambda: TabICLScorer.from_config(model_dir, method),
-            lambda: ProtT5Encoder(model_dir / "prott5"),
-        )
+        return run_prediction(request, registry, method, get_scorer, get_encoder)
 
     return predict
 

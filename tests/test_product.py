@@ -15,10 +15,12 @@ from protloom.config import Environment, MethodConfig, RuntimeSettings
 from protloom.data.snapshots import SnapshotRegistry
 from protloom.inference import PredictionResponse, run_prediction
 from protloom.mcp.server import create_app, create_server
+from protloom.ontology import Aspect, EvidenceGroup
 from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import ProviderUnavailableError, UniProtClient
-from protloom.schemas import ProteinQuery, Status
-from protloom.service import ProtLoomService, align_changes
+from protloom.results import MAX_DISPLAYED_ANNOTATIONS, align_changes, summarize_annotations
+from protloom.schemas import AnalysisResult, Annotation, AnnotationOrigin, ProteinQuery, Status
+from protloom.service import ProtLoomService
 from tests.conftest import ridge_scorer
 
 TOKEN = "t" * 40
@@ -228,6 +230,60 @@ def test_comparison_uses_same_snapshot_and_aligns_terms(reference_root):
     assert align_changes(base, base) and all(
         c.change == "unchanged" for c in align_changes(base, base)
     )
+
+
+def test_comparison_validates_before_spending_and_reuses_noop(reference_root):
+    calls = []
+
+    def backend(request):
+        calls.append(request.timeout_s)
+        return PredictionResponse(status=Status.OK)
+
+    service = make_service(reference_root, backend=backend)
+    query = ProteinQuery(accession="X0S030")
+    too_many = [f"GO:{i:07d}" for i in range(1, 27)]
+    assert service.compare(query, too_many).status == Status.INVALID_INPUT
+    assert calls == []
+    comparison = service.compare(query, ["GO:9999998"])
+    assert comparison.status == Status.OK and comparison.comparable
+    assert comparison.after.rejected_assumptions and comparison.added_assumptions == []
+    assert len(calls) == 1 and 0 < calls[0] <= service.settings.request_timeout_s
+
+
+def test_trimming_preserves_aspect_coverage_and_counts():
+    records = [
+        Annotation(
+            go_id=f"GO:{i:07d}",
+            name="fixture",
+            aspect=aspect,
+            origin=AnnotationOrigin.ASSERTED,
+            evidence_group=EvidenceGroup.EXPERIMENTAL,
+            source="snapshot",
+            used_as_knowledge=False,
+        )
+        for aspect, n in ((Aspect.BP, 350), (Aspect.CC, 20), (Aspect.MF, 40))
+        for i in range(1, n + 1)
+    ]
+    result = summarize_annotations(AnalysisResult(status=Status.OK, known_annotations=records))
+    assert len(result.known_annotations) == MAX_DISPLAYED_ANNOTATIONS
+    assert {a.aspect for a in result.known_annotations} == set(Aspect)
+    assert result.annotation_counts[Aspect.BP].total == 350
+    assert result.annotation_counts[Aspect.MF].experimental == 40
+    assert summarize_annotations(result).annotation_counts[Aspect.BP].total == 350
+
+
+def test_worker_failure_does_not_disclose_payload_or_keep_gate(reference_root, caplog):
+    error = iter((TimeoutError("internal payload"), RuntimeError("internal payload")))
+
+    def backend(_request):
+        raise next(error)
+
+    service = make_service(reference_root, backend=backend)
+    query = ProteinQuery(accession="X0S030")
+    assert service.predict(query).status == Status.TIMEOUT
+    result = service.predict(query)
+    assert result.status == Status.MODEL_UNAVAILABLE
+    assert "internal payload" not in caplog.text + result.message
 
 
 # ------------------------------------------------------------------ MCP

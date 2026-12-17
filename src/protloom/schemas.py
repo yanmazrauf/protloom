@@ -311,6 +311,8 @@ class Versions(_Contract):
     schema_version: str = SCHEMA_VERSION
     snapshot_id: str
     snapshot_cutoff: str | None = None
+    snapshot_created_at: str | None = None
+    uniprot_release: str | None = None
     snapshot_kind: Literal["production", "research", "synthetic_fixture", "real_subset"]
     method_fingerprint: str | None = None
     selection_policy: str | None = None
@@ -318,11 +320,17 @@ class Versions(_Contract):
     encoder: str | None = None
 
 
+class AnnotationCount(_Contract):
+    total: int
+    experimental: int
+
+
 class AnalysisResult(_Contract):
     status: Status
     message: str | None = None
     protein: ResolvedProtein | None = None
     known_annotations: list[Annotation] = Field(default_factory=list)
+    annotation_counts: dict[Aspect, AnnotationCount] | None = None
     assumptions: list[Annotation] = Field(default_factory=list)
     rejected_assumptions: list[str] = Field(default_factory=list)
     predictions: list[AspectPredictions] = Field(default_factory=list)

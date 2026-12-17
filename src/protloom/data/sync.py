@@ -36,14 +36,12 @@ from protloom.data.preparation import (
     SourceFiles,
     build_snapshot,
     iter_fasta,
-    uniprot_release,
 )
 from protloom.data.snapshots import (
     EncoderRecord,
     Snapshot,
     SnapshotError,
     SnapshotKind,
-    SourceRecord,
     active_snapshot_id,
     publish,
     snapshot_path,
@@ -177,16 +175,16 @@ def apply_update(
     kind: SnapshotKind = "production",
     compatibility: str | None = None,
     cutoff: str | None = None,
+    code_commit: str | None = None,
 ) -> tuple[Path, UpdatePlan]:
     """Build a new snapshot from downloaded sources with embedding reuse; optionally
     publish after validation. Missing embeddings are reported (coverage), never invented;
     runtime encoding of new sequences is a separately approved compute step."""
-    provenance = json.loads((sources_dir / "sources.json").read_text(encoding="utf-8"))
-    release = uniprot_release(sources_dir / SOURCE_FILES["reldate"]) or "unknown"
+    sources = SourceFiles.from_download(sources_dir)
     active = active_snapshot_id(root)
     previous = Snapshot(snapshot_path(root, active)) if active else None
     try:
-        records = list(iter_fasta(sources_dir / SOURCE_FILES["fasta"]))
+        records = list(iter_fasta(sources.fasta))
         reusable = previous_vectors(previous, PUBLISHED_FINGERPRINT)
         h5 = H5Embeddings(sources_dir / SOURCE_FILES["embeddings"])
         published = h5.load(
@@ -205,24 +203,11 @@ def apply_update(
                     out[r.accession] = vec
             return out
 
-        sources = SourceFiles(
-            fasta=sources_dir / SOURCE_FILES["fasta"],
-            gaf=[sources_dir / SOURCE_FILES["gaf"]],
-            obo=sources_dir / SOURCE_FILES["obo"],
-            records=[
-                SourceRecord(
-                    name=f["name"], url=f["url"], sha256=f["sha256"], retrieved_at=f["retrieved_at"]
-                )
-                for f in provenance["files"]
-            ],
-            uniprot_release=release,
-        )
         encoder = EncoderRecord(
             name="UniProt per-protein ProtT5-XL-U50 embeddings",
-            revision=release,
+            revision=sources.uniprot_release,
             fingerprint=PUBLISHED_FINGERPRINT,
-            compatibility=compatibility
-            or (previous.manifest.encoder.compatibility if previous else None),
+            compatibility=compatibility,
         )
         path, _ = build_snapshot(
             root,
@@ -233,6 +218,7 @@ def apply_update(
             encoder,
             method,
             cutoff=cutoff,
+            code_commit=code_commit,
         )
     finally:
         if previous is not None:

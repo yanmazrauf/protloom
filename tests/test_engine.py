@@ -6,10 +6,16 @@ from protloom.engine.candidates import fuse, generate_candidates
 from protloom.engine.context import (
     largest_remainder,
     policy_weights,
+    relevance_components,
     select_context,
 )
 from protloom.engine.context_pool import Pool, build_pools
-from protloom.engine.features import descriptor_names, feature_names, pair_features
+from protloom.engine.features import (
+    compute_pair_inputs,
+    descriptor_names,
+    feature_names,
+    pair_features,
+)
 from protloom.engine.knowledge import (
     Category,
     KnownTerm,
@@ -74,6 +80,29 @@ def test_simulated_visible_hides_target_partition_and_recomputes_closure(snapsho
     assert leaf_a not in vis.closure[Aspect.MF]  # descendant of the target is hidden
     assert parent_a not in vis.closure[Aspect.MF]  # target not re-entailed
     assert not vis.closure[Aspect.MF] & ROOTS
+
+
+def test_grouped_counts_match_individual_decisions(snapshot, method, monkeypatch):
+    state = make_state(snapshot, method)
+    monkeypatch.setattr(snapshot.taxonomy, "available", True)
+    taxa = {r: r % 2 for r in snapshot.row_taxa}
+    monkeypatch.setattr(snapshot, "row_taxa", taxa)
+    excluded_taxon = 1
+    monkeypatch.setattr(
+        state,
+        "taxon_decision",
+        lambda term, taxon: "incompatible" if taxon == excluded_taxon else "unknown",
+    )
+    cols = np.arange(len(snapshot.term_ids))
+    matrix = snapshot.labels.propagated_csc
+    expected = [
+        sum(
+            r not in state.excluded and taxa[r] != excluded_taxon
+            for r in matrix.indices[matrix.indptr[c] : matrix.indptr[c + 1]]
+        )
+        for c in cols
+    ]
+    np.testing.assert_array_equal(state.eligible_positive_counts(cols), expected)
 
 
 def test_mask_is_label_independent(snapshot):
@@ -364,8 +393,6 @@ def test_hidden_label_cannot_change_reference_features(tmp_path, method):
     assert snap_a.labels.propagated[p_row, snap_a.term_col[g]] == 1
     assert snap_b.labels.propagated[p_row, snap_b.term_col[g]] == 0
 
-    from protloom.engine.features import compute_pair_inputs
-
     def features(snap):
         state = make_state(snap, method, row=200, known=known_terms(snap, 200))
         category = state.knowledge.category(Aspect.MF)
@@ -382,6 +409,45 @@ def test_hidden_label_cannot_change_reference_features(tmp_path, method):
     )
     snap_a.close()
     snap_b.close()
+
+
+def test_mixed_labels_and_query_share_target_statistics(snapshot, method):
+    state = make_state(snapshot, method, row=200, known=known_terms(snapshot, 200))
+    eligible = np.setdiff1d(np.arange(len(snapshot.vectors)), state.excluded)
+    labels = snapshot.labels.propagated[eligible].toarray().astype(bool)
+    for aspect in Aspect:
+        cols = state.aspect_cols(aspect)
+        counts = labels[:, cols].sum(axis=0)
+        cols = cols[(counts >= 8) & (counts < len(labels))]
+        rows = []
+        for col in cols:
+            positive = eligible[np.flatnonzero(labels[:, col])[0]]
+            unlabeled = eligible[np.flatnonzero(~labels[:, col])[0]]
+            rows.extend([positive, unlabeled, -1])
+        pair_rows = np.asarray(rows)
+        visible = [state.knowledge] * len(rows)
+        inputs = compute_pair_inputs(state, aspect, pair_rows, np.repeat(cols, 3), visible)
+        assert len(cols) > 0
+        for values in (
+            inputs.term_count,
+            inputs.term_ic,
+            inputs.proto_support,
+            inputs.cooc_max,
+            inputs.cooc_mean,
+        ):
+            grouped = values.reshape(-1, 3)
+            assert np.allclose(grouped, grouped[:, :1], equal_nan=True)
+
+
+def test_sequence_relevance_is_shared_by_all_pairs_for_a_protein(snapshot, method):
+    state = make_state(snapshot, method)
+    aspect = Aspect.CC
+    candidates = generate_candidates(state, aspect).candidates
+    pool = build_pools(state, aspect, candidates)
+    scores = relevance_components(state, aspect, candidates, pool, Category.NK)["S"]
+    assert len(pool) > len(np.unique(pool.rows))
+    for protein in np.unique(pool.rows):
+        assert np.unique(scores[pool.rows == protein]).size == 1
 
 
 # ------------------------------------------------------------------ predictor & pipeline

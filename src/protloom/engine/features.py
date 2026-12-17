@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from protloom.engine.request import RequestState
     from protloom.ontology import Aspect
 
-FEATURE_VERSION = "pair-features-v1"
 AMINO_ACIDS = "ACDEFGHIKLMNPQRSTVWY"
 
 
@@ -54,7 +53,7 @@ PAIR_FEATURE_NAMES = [
     "vis_count_aspect_log",
     "vis_count_other_log",
     "vis_max_ic_norm",
-    "evidence_reliability",
+    "visible_evidence_present",
     "cooc_max",
     "cooc_mean",
     "refines_visible",
@@ -138,7 +137,7 @@ class PairInputs:
     vis_count_aspect: np.ndarray
     vis_count_other: np.ndarray
     vis_max_ic_norm: np.ndarray
-    evidence_reliability: np.ndarray
+    visible_evidence_present: np.ndarray
     cooc_max: np.ndarray  # nan if undefined
     cooc_mean: np.ndarray
     refines_visible: np.ndarray
@@ -161,7 +160,7 @@ def pair_features(inputs: PairInputs) -> np.ndarray:
         np.log1p(inputs.vis_count_aspect),
         np.log1p(inputs.vis_count_other),
         inputs.vis_max_ic_norm,
-        inputs.evidence_reliability,
+        inputs.visible_evidence_present,
         inputs.cooc_max,
         inputs.cooc_mean,
         inputs.refines_visible,
@@ -187,25 +186,18 @@ def compute_pair_inputs(
     rows: np.ndarray,
     cols: np.ndarray,
     visible: list[VisibleKnowledge],
+    *,
+    statistics_excluded: np.ndarray | None = None,
 ) -> PairInputs:
-    """Leakage-safe inputs for reference rows (``rows >= 0``) and query rows (``-1``).
-
-    For a reference row ``(p, g)`` every statistic about ``g`` excludes ``p`` itself and
-    the request's excluded rows, so the result is identical whether or not ``p`` is
-    annotated with ``g`` (given the caller hid the target partition in ``visible``).
-    """
+    """Use one statistical reference for all context bags and the query in an aspect."""
     snap = state.snapshot
     cfg = state.method
     n = len(rows)
     is_query = rows < 0
     ref_rows = np.where(is_query, 0, rows)
-    own = np.zeros(n, dtype=np.int64)
-    if (~is_query).any():
-        own[~is_query] = (
-            np.asarray(snap.labels.propagated[rows[~is_query], cols[~is_query]])
-            .ravel()
-            .astype(np.int64)
-        )
+    excluded = (
+        state.statistical_reference(rows) if statistics_excluded is None else statistics_excluded
+    )
 
     descriptors = np.empty((n, snap.protein_features.shape[1]), dtype=np.float64)
     descriptors[is_query] = state.query_descriptor
@@ -238,21 +230,18 @@ def compute_pair_inputs(
 
     # Function statistics (leave-out)
     unique_cols, inverse = np.unique(cols, return_inverse=True)
-    sums, support, _ = state.prototype_view(unique_cols)
+    sums, support, _ = state.prototype_view(unique_cols, excluded)
     vectors = np.where(
         is_query[:, None], state.query_vector[None, :], snap.vectors.vectors(ref_rows)
     ).astype(np.float64)
     dots = np.einsum("ij,ij->i", vectors, sums[inverse])
     norms2 = np.einsum("ij,ij->i", sums, sums)[inverse]
-    loo_support = support[inverse] - own
-    loo_norm2 = norms2 - 2 * own * dots + own
-    proto_ok = (loo_support >= cfg.candidates.min_prototype_support) & (loo_norm2 > 1e-12)
+    proto_support = support[inverse]
+    proto_ok = (proto_support >= cfg.candidates.min_prototype_support) & (norms2 > 1e-12)
     with np.errstate(invalid="ignore", divide="ignore"):
-        proto_cos = np.where(proto_ok, (dots - own) / np.sqrt(np.maximum(loo_norm2, 1e-12)), np.nan)
-    term_count = state.term_counts(unique_cols)[inverse] - own
-    total = state.annotated_total(aspect) - np.where(
-        is_query, 0, snap.aspect_annotated[aspect][ref_rows].astype(np.int64)
-    )
+        proto_cos = np.where(proto_ok, dots / np.sqrt(np.maximum(norms2, 1e-12)), np.nan)
+    term_count = state.term_counts(unique_cols, excluded)[inverse]
+    total = state.annotated_total(aspect, excluded)
     term_ic = -np.log2((term_count + 1) / (total + 1))
     term_depth = np.asarray(
         [snap.ontology.depth.get(str(snap.term_ids[c]), np.nan) for c in cols], dtype=np.float64
@@ -263,7 +252,7 @@ def compute_pair_inputs(
     vis_aspect = np.asarray([len(v.leaves[aspect]) for v in visible], dtype=np.float64)
     vis_other = np.asarray([v.other_count(aspect) for v in visible], dtype=np.float64)
     vis_max_ic = np.zeros(n)
-    reliability = np.asarray([v.reliability for v in visible], dtype=np.float64)
+    evidence_present = np.asarray([bool(v.terms()) for v in visible], dtype=np.float64)
     refines = np.zeros(n)
     proximity = np.full(n, np.nan)
     depth = snap.ontology.depth
@@ -289,9 +278,7 @@ def compute_pair_inputs(
     union = sorted({t for terms in per_row_terms for t in terms})
     if union:
         given = np.asarray([snap.term_col[t] for t in union], dtype=np.int64)
-        joint, marginal = cooccurrence(
-            snap.labels.propagated_csc, given, unique_cols, state.excluded
-        )
+        joint, marginal = cooccurrence(snap.labels.propagated_csc, given, unique_cols, excluded)
         position = {t: i for i, t in enumerate(union)}
         prior = term_count / np.maximum(total, 1)
         alpha = cfg.candidates.cooccurrence_smoothing
@@ -299,13 +286,10 @@ def compute_pair_inputs(
             if not terms:
                 continue
             t_idx = np.asarray([position[t] for t in terms])
-            if is_query[i]:
-                own_t = np.zeros(len(t_idx))
-            else:
-                own_t = np.asarray(snap.labels.propagated[rows[i], given[t_idx]].toarray()).ravel()
-            c_tg = joint[t_idx, inverse[i]] - own_t * own[i]
-            c_t = marginal[t_idx] - own_t
-            prob = (c_tg + alpha * prior[i]) / (c_t + alpha)
+            c_tg = joint[t_idx, inverse[i]]
+            c_t = marginal[t_idx]
+            with np.errstate(invalid="ignore", divide="ignore"):
+                prob = (c_tg + alpha * prior[i]) / (c_t + alpha)
             prob = np.where(c_tg >= cfg.candidates.min_cooccurrence_support, prob, np.nan)
             if np.isfinite(prob).any():
                 cooc_max[i] = np.nanmax(prob)
@@ -319,14 +303,14 @@ def compute_pair_inputs(
         nbr_count_frac=nbr_frac,
         nbr_max_pos_cos=nbr_max_pos,
         proto_cos=proto_cos,
-        proto_support=loo_support.astype(np.float64),
+        proto_support=proto_support.astype(np.float64),
         term_count=term_count.astype(np.float64),
         term_ic=term_ic,
         term_depth=term_depth,
         vis_count_aspect=vis_aspect,
         vis_count_other=vis_other,
         vis_max_ic_norm=vis_max_ic,
-        evidence_reliability=reliability,
+        visible_evidence_present=evidence_present,
         cooc_max=cooc_max,
         cooc_mean=cooc_mean,
         refines_visible=refines,

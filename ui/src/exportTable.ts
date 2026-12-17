@@ -8,7 +8,7 @@ export function analysisToTsv(analysis: Analysis): string {
   const rows: string[][] = [["go_id", "name", "aspect", "score", "provenance", "snapshot_id"]];
   for (const a of analysis.known_annotations) {
     if (a.negated) continue;
-    const provenance = a.used_as_knowledge ? "known_experimental" : `known_${a.evidence_code ?? "other"}`;
+    const provenance = a.evidence_group === "experimental" ? "known_experimental" : `known_${a.evidence_code ?? "other"}`;
     rows.push([a.go_id, a.name, a.aspect, "", provenance, snapshot]);
   }
   for (const a of analysis.assumptions) rows.push([a.go_id, a.name, a.aspect, "", "user_assumption", snapshot]);

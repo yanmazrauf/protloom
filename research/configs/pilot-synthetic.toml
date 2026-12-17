@@ -1,0 +1,12 @@
+name = "synthetic-refinement-baseline"
+snapshot = "data/refinement/snapshots/synthetic-temporal"
+targets = "data/refinement/benchmark/targets.tsv"
+known = "data/refinement/benchmark/known.tsv"
+ground_truth = "data/refinement/benchmark/ground_truth.tsv"
+output = "results/refinement/synthetic"
+model_dir = "models"
+limit_proteins = 12
+methods = ["adaptive", "coverage", "fixed", "knn_candidates"]
+
+[method.model]
+n_estimators = 1

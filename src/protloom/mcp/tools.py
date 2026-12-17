@@ -94,11 +94,12 @@ def summarize(result: AnalysisResult) -> str:
                 f"  candidate {cand.accession}: {cand.protein_name or ''} "
                 f"[{cand.organism or 'unknown organism'}]"
             )
-    if result.known_annotations or result.annotation_source not in {"none"}:
-        by_aspect = {a: [k for k in result.known_annotations if k.aspect == a] for a in Aspect}
+    if result.annotation_source == "unavailable":
+        lines.append("Known annotations are unavailable for this protein in the current reference.")
+    elif result.known_annotations or result.annotation_source != "none":
         counts = ", ".join(
-            f"{a.value} {len(v)} ({sum(k.used_as_knowledge for k in v)} experimental)"
-            for a, v in by_aspect.items()
+            f"{aspect.value} {count.total} ({count.experimental} experimental)"
+            for aspect, count in (result.annotation_counts or {}).items()
         )
         lines.append(f"Known annotations [{result.annotation_source}]: {counts}")
     if result.assumptions:
@@ -130,7 +131,8 @@ def summarize(result: AnalysisResult) -> str:
     if result.versions:
         v = result.versions
         lines.append(
-            f"Snapshot {v.snapshot_id} [{v.snapshot_kind}], cutoff {v.snapshot_cutoff}"
+            f"Snapshot {v.snapshot_id} [{v.snapshot_kind}]"
+            + (f", annotation cutoff {v.snapshot_cutoff}" if v.snapshot_cutoff else "")
             + (f"; policy {v.selection_policy}" if v.selection_policy else "")
         )
         if v.snapshot_kind == "synthetic_fixture":

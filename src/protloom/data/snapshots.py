@@ -387,14 +387,17 @@ class Snapshot:
 class SnapshotRegistry:
     """Loads snapshots by ID with a small LRU cache; never mixes versions in a request."""
 
-    def __init__(self, root: Path, capacity: int = 2) -> None:
+    def __init__(
+        self, root: Path, capacity: int = 2, *, active_override: str | None = None
+    ) -> None:
         self.root = root
         self.capacity = capacity
+        self._active_override = active_override
         self._cache: OrderedDict[str, Snapshot] = OrderedDict()
         self._lock = threading.Lock()
 
     def active_id(self) -> str | None:
-        return active_snapshot_id(self.root)
+        return self._active_override or active_snapshot_id(self.root)
 
     def get(self, snapshot_id: str) -> Snapshot:
         with self._lock:

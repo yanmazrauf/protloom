@@ -52,6 +52,35 @@ describe("analysis view", () => {
     expect(screen.getByRole("table", { name: /known annotations/i })).toBeTruthy();
   });
 
+  it("distinguishes unavailable evidence from zero annotations", () => {
+    renderView({ analysis: { ...analysis(), annotation_source: "unavailable", known_annotations: [] } });
+    expect(screen.getByText(/counts are unknown/i)).toBeTruthy();
+    expect(screen.queryByText(/MF 0/)).toBeNull();
+  });
+
+  it("exports evidence independently of whether the model used it", () => {
+    const data = analysis();
+    const record = { ...data.known_annotations[0], negated: false };
+    data.known_annotations = [
+      { ...record, evidence_group: "curated", evidence_code: "TAS", used_as_knowledge: true },
+      { ...record, evidence_group: "experimental", evidence_code: "IDA", used_as_knowledge: false },
+    ];
+    const rows = analysisToTsv(data).split("\n");
+    expect(rows[1]).toContain("known_TAS");
+    expect(rows[2]).toContain("known_experimental");
+  });
+
+  it("uses complete annotation totals when the evidence list is capped", () => {
+    const data = analysis();
+    data.annotation_counts = {
+      MF: { total: 37, experimental: 24 },
+      BP: { total: 600, experimental: 300 },
+      CC: { total: 12, experimental: 7 },
+    };
+    renderView({ analysis: data });
+    expect(screen.getByText(/MF 37 \(24 experimental\).*BP 600.*CC 12/)).toBeTruthy();
+  });
+
   it("switches aspects, filters, sorts and expands evidence without host calls", () => {
     const props = renderView();
     const tabs = screen.getAllByRole("tab");

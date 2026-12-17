@@ -1,92 +1,98 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import type { App as McpApp } from "@modelcontextprotocol/ext-apps";
-import { parsePayload, type Analysis, type Comparison } from "./schema";
+import { parsePayload, type Analysis, type Comparison, type Payload } from "./schema";
 import { analysisMetadata, analysisToTsv, exportFilename } from "./exportTable";
 import { View } from "./View";
 
-type State =
-  | { phase: "waiting" }
-  | { phase: "ready"; analysis: Analysis; comparison: Comparison | null }
-  | { phase: "error"; message: string };
+type Result = { analysis: Analysis; comparison: Comparison | null };
+
+function unpack(payload: Payload): Result | string {
+  if (payload.kind === "invalid") return payload.error;
+  if (payload.kind === "analysis") return { analysis: payload.data, comparison: null };
+  const analysis = payload.data.before ?? payload.data.after;
+  if (!analysis) return payload.data.message ?? "Comparison unavailable.";
+  return { analysis, comparison: payload.data };
+}
 
 export function App() {
-  const [state, setState] = useState<State>({ phase: "waiting" });
   const [args, setArgs] = useState<Record<string, unknown>>({});
-  const [comparing, setComparing] = useState(false);
-  const [compareError, setCompareError] = useState<string | null>(null);
-  const [exportNote, setExportNote] = useState<string | null>(null);
-
-  const accept = useCallback((raw: unknown) => {
-    const payload = parsePayload(raw);
-    if (payload.kind === "invalid") {
-      setState({ phase: "error", message: payload.error });
-    } else if (payload.kind === "analysis") {
-      setState({ phase: "ready", analysis: payload.data, comparison: null });
-    } else {
-      const base = payload.data.before ?? payload.data.after;
-      if (base) setState({ phase: "ready", analysis: base, comparison: payload.data });
-      else setState({ phase: "error", message: payload.data.message ?? "Comparison unavailable." });
-    }
-  }, []);
+  const [result, setResult] = useState<Result | string | null>(null);
+  const [revision, setRevision] = useState(0);
 
   const { app, error } = useApp({
     appInfo: { name: "ProtLoom", version: "0.1.0" },
     capabilities: {},
     onAppCreated: (created: McpApp) => {
-      created.ontoolinput = (params) => setArgs((params.arguments as Record<string, unknown>) ?? {});
-      created.ontoolresult = (result) => accept(result.structuredContent);
-      created.ontoolcancelled = () => setState({ phase: "error", message: "The analysis was cancelled." });
+      created.ontoolinput = (params) => {
+        setArgs(params.arguments ?? {});
+        setResult(null);
+      };
+      created.ontoolresult = (response) => {
+        setResult(unpack(parsePayload(response.structuredContent)));
+        setRevision((n) => n + 1);
+      };
+      created.ontoolcancelled = () => setResult("The analysis was cancelled.");
     },
   });
   useHostStyles(app, app?.getHostContext());
 
-  const onCompare = useCallback(
-    async (terms: string[], generativeEnrichment: boolean) => {
-      if (!app) return;
-      setComparing(true);
-      setCompareError(null);
-      try {
-        const { additional_assumptions: _drop, ...base } = args;
-        const result = await app.callServerTool({
-          name: "compare_predictions",
-          arguments: { ...base, additional_assumptions: terms, generative_enrichment: generativeEnrichment },
-        });
-        const payload = parsePayload(result.structuredContent);
-        if (payload.kind === "comparison" && payload.data.status === "ok") {
-          setState((s) => (s.phase === "ready" ? { ...s, comparison: payload.data } : s));
-        } else {
-          setCompareError(payload.kind === "comparison" ? payload.data.message ?? payload.data.status : "Comparison failed.");
-        }
-      } catch {
-        setCompareError("The host could not run the comparison.");
-      } finally {
-        setComparing(false);
-      }
-    },
-    [app, args],
-  );
+  if (error || typeof result === "string") {
+    const message = typeof result === "string" ? result : "Could not connect to the host.";
+    return <main className="app"><p className="notice" role="alert">{message}</p></main>;
+  }
+  if (!result) {
+    return <main className="app"><p className="muted" role="status">Waiting for analysis results…</p></main>;
+  }
+  // A new host result owns its own form, pending requests and export feedback.
+  return <AnalysisSession key={revision} app={app} args={args} initial={result} />;
+}
 
-  const onPredict = useCallback(async (generativeEnrichment: boolean) => {
-    if (!app || comparing) return;
-    setComparing(true);
-    setCompareError(null);
+type SessionProps = {
+  app: McpApp | null | undefined;
+  args: Record<string, unknown>;
+  initial: Result;
+};
+
+function AnalysisSession({ app, args, initial }: SessionProps) {
+  const [state, setState] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+
+  async function run(enrichment: boolean, terms?: string[]) {
+    if (!app || busy) return;
+    setBusy(true);
+    setError(null);
+    const { additional_assumptions: _drop, ...base } = args;
     try {
-      const { additional_assumptions: _drop, ...base } = args;
-      const result = await app.callServerTool({
-        name: "predict_functions",
-        arguments: { ...base, generative_enrichment: generativeEnrichment },
+      const response = await app.callServerTool({
+        name: terms ? "compare_predictions" : "predict_functions",
+        arguments: {
+          ...base,
+          generative_enrichment: enrichment,
+          ...(terms && { additional_assumptions: terms }),
+        },
       });
-      accept(result.structuredContent);
+      const payload = parsePayload(response.structuredContent);
+      if (payload.kind === "comparison" && payload.data.status !== "ok") {
+        setError(payload.data.message ?? payload.data.status);
+        return;
+      }
+      const next = unpack(payload);
+      if (typeof next === "string") setError(next);
+      else {
+        setState(next);
+        setExportNote(null);
+      }
     } catch {
-      setCompareError("The host could not run the prediction.");
+      setError(terms ? "The host could not run the comparison." : "The host could not run the prediction.");
     } finally {
-      setComparing(false);
+      setBusy(false);
     }
-  }, [app, args, comparing, accept]);
+  }
 
-  const onExport = useCallback(async () => {
-    if (state.phase !== "ready") return;
+  async function onExport() {
     const text = analysisToTsv(state.analysis);
     const name = exportFilename(state.analysis);
     try {
@@ -114,19 +120,16 @@ export function App() {
     } catch {
       setExportNote("Export is not supported by this host.");
     }
-  }, [app, state]);
+  }
 
-  if (error) return <main className="app"><p className="notice" role="alert">Could not connect to the host.</p></main>;
-  if (state.phase === "waiting") return <main className="app"><p className="muted" role="status">Waiting for analysis results…</p></main>;
-  if (state.phase === "error") return <main className="app"><p className="notice" role="alert">{state.message}</p></main>;
   return (
     <View
       analysis={state.analysis}
       comparison={state.comparison}
-      comparing={comparing}
-      compareError={compareError}
-      onCompare={app ? onCompare : undefined}
-      onPredict={app ? onPredict : undefined}
+      comparing={busy}
+      compareError={error}
+      onCompare={app ? (terms, enrichment) => run(enrichment, terms) : undefined}
+      onPredict={app ? (enrichment) => run(enrichment) : undefined}
       onExport={onExport}
       exportNote={exportNote}
     />

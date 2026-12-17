@@ -1,18 +1,35 @@
 import { useState } from "react";
-import type { Analysis, Aspect } from "../schema";
-import { ASPECT_NAMES } from "../schema";
+import { ASPECTS, ASPECT_NAMES, type Analysis, type Aspect } from "../schema";
 
-const ASPECTS: Aspect[] = ["MF", "BP", "CC"];
+function summarize(analysis: Analysis, aspect: Aspect) {
+  const records = analysis.known_annotations.filter((a) => a.aspect === aspect);
+  const { total, experimental } = analysis.annotation_counts?.[aspect] ?? {
+    total: records.length,
+    experimental: records.filter((a) => a.evidence_group === "experimental").length,
+  };
+  const names = records
+    .filter((a) => a.origin === "asserted" && !a.negated)
+    .sort((a, b) => Number(b.used_as_knowledge) - Number(a.used_as_knowledge))
+    .map((a) => a.name);
+  return {
+    aspect,
+    count: `${aspect} ${total} (${experimental} experimental)`,
+    highlights: [...new Set(names)].slice(0, 2),
+  };
+}
+
+const sources = {
+  unavailable: "Annotation source unavailable. Counts are unknown.",
+  none: "No database annotations for a user-provided sequence.",
+  live: "Source: live UniProt/QuickGO",
+  snapshot: "Source: reference snapshot",
+};
 
 export function KnownAnnotations({ analysis }: { analysis: Analysis }) {
   const [open, setOpen] = useState(false);
   const known = analysis.known_annotations;
-  const sourceText =
-    analysis.annotation_source === "unavailable"
-      ? "Annotation source unavailable (this is not the same as no annotations)."
-      : analysis.annotation_source === "none"
-        ? "No database annotations for a user-provided sequence."
-        : `Source: ${analysis.annotation_source === "live" ? "live UniProt/QuickGO" : "reference snapshot"}`;
+  const summaries = ASPECTS.map((aspect) => summarize(analysis, aspect));
+  const showCounts = analysis.annotation_source === "live" || analysis.annotation_source === "snapshot";
   return (
     <section aria-labelledby="known-h">
       <div className="section-head">
@@ -24,22 +41,16 @@ export function KnownAnnotations({ analysis }: { analysis: Analysis }) {
         )}
       </div>
       <p className="muted small">
-        {ASPECTS.map((a) => {
-          const items = known.filter((k) => k.aspect === a);
-          return `${a} ${items.length} (${items.filter((k) => k.used_as_knowledge).length} experimental)`;
-        }).join(" · ")}
-        {" — "}
-        {sourceText}
+        {showCounts && summaries.map((s) => s.count).join(" · ") + " — "}
+        {sources[analysis.annotation_source]}
       </p>
       <dl className="known-highlights">
-        {ASPECTS.map((aspect) => {
-          const recorded = known.filter((a) => a.aspect === aspect && a.origin === "asserted" && !a.negated);
-          const ordered = [...recorded].sort((a, b) => Number(b.used_as_knowledge) - Number(a.used_as_knowledge));
-          const names = [...new Set(ordered.map((a) => a.name))].slice(0, 2);
-          return names.length ? (
-            <div key={aspect}><dt>{ASPECT_NAMES[aspect]}</dt><dd>{names.join("; ")}</dd></div>
-          ) : null;
-        })}
+        {summaries.map(({ aspect, highlights }) => highlights.length > 0 && (
+          <div key={aspect}>
+            <dt>{ASPECT_NAMES[aspect]}</dt>
+            <dd>{highlights.join("; ")}</dd>
+          </div>
+        ))}
       </dl>
       {analysis.assumptions.length > 0 && (
         <p className="small">

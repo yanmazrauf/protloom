@@ -1,0 +1,4 @@
+aspect,targets,positives,returned,no_hit,extra_knn,map_ceiling,blend_fmax,blend_map,blend_vs_knn_map_low,blend_vs_knn_map_high,blend_vs_model_map_low,blend_vs_model_map_high
+MF,109,261,243,4,4,0.93234,0.62799,0.66027,0.00332,0.08131,-0.0154,0.03791
+BP,85,771,409,21,86,0.46578,0.14421,0.14968,0.00399,0.06499,-0.00722,0.038
+CC,80,294,271,3,2,0.9183,0.29137,0.36267,0.03563,0.10796,0.00705,0.07474

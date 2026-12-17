@@ -56,16 +56,28 @@ def test_tabicl_conditions_without_updating_weights():
     assert proba.shape == (5, 2) and np.allclose(proba.sum(axis=1), 1.0)
 
 
-def test_engine_with_real_tabicl_on_fixture(snapshot):
+def test_engine_with_real_tabicl_on_fixture(snapshot, monkeypatch):
+    from tabicl import TabICLClassifier
+
     from protloom.engine.predictor import TabICLScorer
 
+    load_model = TabICLClassifier._load_model
+    loads = []
+
+    def load_once(classifier):
+        loads.append(True)
+        load_model(classifier)
+
+    monkeypatch.setattr(TabICLClassifier, "_load_model", load_once)
     scorer = TabICLScorer(
         CHECKPOINT, n_estimators=2, device="cpu", expected_sha256=METHOD.model.checkpoint_sha256
     )
     vector, sequence, accession = reference_query(snapshot, 30)
-    result = Engine(snapshot, METHOD, scorer).predict(
-        EngineQuery(vector=vector, sequence=sequence, accession=accession, aspects=[Aspect.MF])
-    )
+    engine = Engine(snapshot, METHOD, scorer)
+    query = EngineQuery(vector=vector, sequence=sequence, accession=accession, aspects=[Aspect.MF])
+    result = engine.predict(query)
     aspect = result.aspects[0]
     assert aspect.outcome == AspectOutcome.PREDICTED
     assert all(0.0 <= p.score <= 1.0 for p in aspect.predictions)
+    assert engine.predict(query).aspects[0].predictions == aspect.predictions
+    assert len(loads) == 1

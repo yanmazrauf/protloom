@@ -34,7 +34,7 @@ import httpx
 import numpy as np
 import scipy.sparse as sp
 
-from protloom.config import MethodConfig
+from protloom.config import FEATURE_VERSION, MethodConfig
 from protloom.data.prototypes import build_prototypes
 from protloom.data.reference import INDEX_SQL, SCHEMA_SQL
 from protloom.data.snapshots import (
@@ -59,7 +59,7 @@ from protloom.data.vectors import (
     build_index,
     normalize_vectors,
 )
-from protloom.engine.features import FEATURE_VERSION, fit_pca, protein_descriptors
+from protloom.engine.features import fit_pca, protein_descriptors
 from protloom.ontology import Aspect, Ontology, OntologyError, evidence_group, is_policy_positive
 from protloom.schemas import normalize_sequence, sequence_sha256
 
@@ -233,15 +233,21 @@ def download(url: str, dest: Path, expected_sha256: str | None = None, retries: 
         raise ValueError(f"Refusing to download from non-allowlisted URL: {url}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_suffix(dest.suffix + ".part")
+    resume = True
     for attempt in range(1, retries + 1):
-        offset = partial.stat().st_size if partial.exists() else 0
+        offset = partial.stat().st_size if resume and partial.exists() else 0
         headers = {"Range": f"bytes={offset}-"} if offset else {}
         try:
             with httpx.stream(
                 "GET", url, headers=headers, timeout=60, follow_redirects=True
             ) as response:
-                if response.status_code == 416:
-                    break
+                if response.status_code == 416 and offset:
+                    if expected_sha256 and sha256_file(partial) == expected_sha256:
+                        break
+                    # The partial file may belong to an older, larger release.
+                    resume = False
+                    if attempt < retries:
+                        continue
                 response.raise_for_status()
                 mode = "ab" if offset and response.status_code == 206 else "wb"
                 with partial.open(mode) as handle:
@@ -260,6 +266,27 @@ def download(url: str, dest: Path, expected_sha256: str | None = None, retries: 
     return digest
 
 
+GO_RELEASES = "https://release.geneontology.org"
+GO_CURRENT = "https://current.geneontology.org"
+SWISSPROT_FASTA = (
+    "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
+    "knowledgebase/complete/uniprot_sprot.fasta.gz"
+)
+GOA_UNIPROT = "https://ftp.ebi.ac.uk/pub/databases/GO/goa/UNIPROT/goa_uniprot_all.gaf.gz"
+MODEL_ORGANISM_GAFS = (
+    "ARATH",
+    "CAEEL",
+    "CHICK",
+    "DANRE",
+    "DROME",
+    "ECOLI",
+    "HUMAN",
+    "MOUSE",
+    "RAT",
+    "SCHPO",
+    "YEAST",
+)
+
 SUBSETS: dict[str, dict[str, str]] = {
     # Small real-data subsets: organism-restricted reviewed proteins and species GAF.
     "yeast": {
@@ -271,16 +298,23 @@ SUBSETS: dict[str, dict[str, str]] = {
     "human": {
         "fasta": "https://rest.uniprot.org/uniprotkb/stream?format=fasta&compressed=true"
         "&query=%28reviewed%3Atrue%29+AND+%28organism_id%3A9606%29",
-        "gaf": "https://current.geneontology.org/annotations/goa_human.gaf.gz",
+        "gaf": f"{GO_CURRENT}/annotations/gaf/HUMAN-uniprot.gaf.gz",
     },
     "full": {
-        "fasta": "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
-        "knowledgebase/complete/uniprot_sprot.fasta.gz",
-        "gaf": "https://ftp.ebi.ac.uk/pub/databases/GO/goa/UNIPROT/goa_uniprot_all.gaf.gz",
+        "fasta": SWISSPROT_FASTA,
+        "gaf": GOA_UNIPROT,
+    },
+    "swissprot": {
+        "fasta": SWISSPROT_FASTA,
+        "gaf": GOA_UNIPROT,
+        **{
+            f"gaf_{code.lower()}": f"{GO_CURRENT}/annotations/gaf/{code}-uniprot.gaf.gz"
+            for code in MODEL_ORGANISM_GAFS
+        },
     },
 }
 COMMON_SOURCES = {
-    "obo": "https://current.geneontology.org/ontology/go-basic.obo",
+    "obo": f"{GO_CURRENT}/ontology/go-basic.obo",
     "embeddings": "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
     "knowledgebase/embeddings/uniprot_sprot/per-protein.h5",
     "reldate": "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
@@ -292,16 +326,26 @@ SOURCE_FILES = {
     "obo": "go-basic.obo",
     "embeddings": "per-protein.h5",
     "reldate": "reldate.txt",
+    **{f"gaf_{code.lower()}": f"{code}-uniprot.gaf.gz" for code in MODEL_ORGANISM_GAFS},
 }
 
 
-def download_sources(dest: Path, subset: str) -> Path:
+def download_sources(dest: Path, subset: str, *, go_release: str | None = None) -> Path:
     """Download official files for ``subset`` and write ``sources.json`` provenance.
 
     A file already downloaded from the same URL (and still matching its recorded digest)
     is reused; files whose source URL changed are fetched again.
     """
     urls = {**SUBSETS[subset], **COMMON_SOURCES}
+    if go_release:
+        if datetime.fromisoformat(go_release).date().isoformat() != go_release:
+            raise ValueError("GO release must be a date in YYYY-MM-DD format")
+        urls = {
+            name: url.replace(GO_CURRENT, f"{GO_RELEASES}/{go_release}", 1)
+            if url.startswith(f"{GO_CURRENT}/")
+            else url
+            for name, url in urls.items()
+        }
     previous: dict[str, dict] = {}
     if (dest / "sources.json").exists():
         recorded = json.loads((dest / "sources.json").read_text(encoding="utf-8"))
@@ -350,6 +394,32 @@ class SourceFiles:
     obo: Path
     records: list[SourceRecord] = field(default_factory=list)
     uniprot_release: str = "unknown"
+
+    @classmethod
+    def from_download(cls, directory: Path) -> SourceFiles:
+        provenance = json.loads((directory / "sources.json").read_text(encoding="utf-8"))
+        release = uniprot_release(directory / SOURCE_FILES["reldate"]) or "unknown"
+        records = [
+            SourceRecord(
+                name=entry["name"],
+                url=entry["url"],
+                sha256=entry["sha256"],
+                retrieved_at=entry["retrieved_at"],
+                release=release if entry["name"] in {"fasta", "embeddings", "reldate"} else None,
+            )
+            for entry in provenance["files"]
+        ]
+        return cls(
+            fasta=directory / SOURCE_FILES["fasta"],
+            gaf=[
+                directory / SOURCE_FILES[r.name]
+                for r in records
+                if r.name == "gaf" or r.name.startswith("gaf_")
+            ],
+            obo=directory / SOURCE_FILES["obo"],
+            records=records,
+            uniprot_release=release,
+        )
 
 
 @dataclass
@@ -472,8 +542,12 @@ def _build_into(
     row_pid = np.asarray([pid[a] for a in vector_rows], dtype=np.int64)
 
     annotations = []
+    seen_annotations = set()
+    accessions = set(pid)
+    annotation_source_counts = {}
     for gaf_path in sources.gaf:
-        for rec in iter_gaf(gaf_path, set(pid)):
+        mapped = 0
+        for rec in iter_gaf(gaf_path, accessions):
             try:
                 go_id = ontology.canonical(rec.go_id)
             except OntologyError:
@@ -490,7 +564,27 @@ def _build_into(
                 or rec.date > cutoff.replace("-", "")
             ):
                 continue  # research snapshots never contain post-cutoff annotations
-            annotations.append((rec, go_id, aspect))
+            mapped += 1
+            key = (
+                rec.accession,
+                go_id,
+                rec.evidence_code,
+                rec.relation,
+                rec.negated,
+                rec.reference,
+                rec.assigned_by,
+                rec.date,
+                rec.with_from,
+                rec.extension,
+                rec.gene_product_form,
+            )
+            if key not in seen_annotations:
+                seen_annotations.add(key)
+                annotations.append((rec, go_id, aspect))
+        annotation_source_counts[f"annotations_from:{gaf_path.name}"] = mapped
+        if mapped == 0 and gaf_path.name.endswith("-uniprot.gaf.gz") and cutoff is None:
+            raise SnapshotError(f"No reviewed accessions matched annotation source {gaf_path.name}")
+    del seen_annotations
     report.annotations = len(annotations)
     if not annotations:
         raise SnapshotError(
@@ -635,6 +729,7 @@ def _build_into(
             "invalid_vectors": report.invalid_vectors,
             "unmapped_go_ids": report.unmapped_go_ids,
             "aspect_mismatches": report.aspect_mismatches,
+            **annotation_source_counts,
         },
         coverage={"embedding": report.proteins_with_vectors / max(report.proteins, 1)},
         calibration=calibration,
@@ -730,7 +825,8 @@ def _write_duckdb(
                 writer.writerow(null_marker if value is None else value for value in record)
         if batch.stat().st_size:
             con.execute(
-                f"COPY {table} FROM ? (FORMAT CSV, HEADER FALSE, NULL '__PROTLOOM_SQL_NULL__')",
+                f"COPY {table} FROM ? (FORMAT CSV, AUTO_DETECT FALSE, HEADER FALSE, "
+                "NULL '__PROTLOOM_SQL_NULL__')",
                 [str(batch.resolve())],
             )
 
@@ -894,6 +990,9 @@ def main(argv: list[str] | None = None) -> None:
     dl = sub.add_parser("download", help="Download official source files (network required)")
     dl.add_argument("--dest", type=Path, required=True)
     dl.add_argument("--subset", choices=sorted(SUBSETS), default="yeast")
+    dl.add_argument(
+        "--go-release", help="Pin GO Consortium files to an archived YYYY-MM-DD release"
+    )
     files = sub.add_parser("files", help="Build a snapshot from downloaded source files")
     files.add_argument("--root", type=Path, required=True)
     files.add_argument("--sources", type=Path, required=True)
@@ -902,37 +1001,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     files.add_argument("--snapshot-id")
     files.add_argument("--cutoff", help="YYYY-MM-DD; annotations after this date are excluded")
+    files.add_argument("--code-commit", help="Source revision used for the build")
     files.add_argument("--publish", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     if args.command == "download":
-        download_sources(args.dest, args.subset)
+        download_sources(args.dest, args.subset, go_release=args.go_release)
         return
     method = MethodConfig()
-    provenance = json.loads((args.sources / "sources.json").read_text(encoding="utf-8"))
-    release = uniprot_release(args.sources / SOURCE_FILES["reldate"]) or "unknown"
-    records = [
-        SourceRecord(
-            name=f["name"],
-            url=f["url"],
-            sha256=f["sha256"],
-            retrieved_at=f["retrieved_at"],
-            release=release if f["name"] in {"fasta", "embeddings"} else None,
-        )
-        for f in provenance["files"]
-    ]
-    sources = SourceFiles(
-        fasta=args.sources / SOURCE_FILES["fasta"],
-        gaf=[args.sources / SOURCE_FILES["gaf"]],
-        obo=args.sources / SOURCE_FILES["obo"],
-        records=records,
-        uniprot_release=release,
-    )
+    sources = SourceFiles.from_download(args.sources)
     h5 = H5Embeddings(args.sources / SOURCE_FILES["embeddings"])
     encoder = EncoderRecord(
         name="UniProt per-protein ProtT5-XL-U50 embeddings",
-        revision=release,
+        revision=sources.uniprot_release,
         fingerprint=PUBLISHED_FINGERPRINT,
         compatibility="unverified: run protloom.providers.prott5 compat check",
     )
@@ -945,6 +1027,7 @@ def main(argv: list[str] | None = None) -> None:
         encoder,
         method,
         cutoff=args.cutoff,
+        code_commit=args.code_commit,
     )
     log.info("build report: %s", report)
     log.info("snapshot written to %s", path)

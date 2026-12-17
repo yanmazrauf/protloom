@@ -17,6 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+FEATURE_VERSION = "pair-features-v2"
+
 
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -132,7 +134,9 @@ class MethodConfig(_Frozen):
 
     def fingerprint(self) -> str:
         """Stable short hash identifying the scientific settings of a run or result."""
-        payload = json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()
+        payload = json.dumps(
+            {"features": FEATURE_VERSION, "settings": self.model_dump(mode="json")}, sort_keys=True
+        ).encode()
         return hashlib.sha256(payload).hexdigest()[:16]
 
 

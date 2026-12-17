@@ -20,23 +20,23 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 
 | Function | Resources | Scale | Timeout |
 |---|---|---|---|
-| `mcp` (endpoint) | 1 vCPU, 2 GiB | 0–1 containers, 300 s idle | 330 s |
+| `mcp` (endpoint) | 1 vCPU, 2 GiB | 0–1 containers, 300 s idle | 120 s prediction budget by default, up to 140 s |
 | `Worker` (inference) | L4 GPU (override `PROTLOOM_WORKER_GPU`), 4 vCPU, 16 GiB | 0–1, 120 s idle | 300 s |
 | `operate` (maintenance) | 4 vCPU, 32 GiB, volume writer | 0–1 | 6 h |
 
 ## Scripted path (Windows)
 
-`-Only` selects stages by name (`github, test, setup, models, data, research, smoke,
-pilot, structures, evidence-pilot, deploy`); an unknown name stops the run. `-Only test`
-and `-Only github` run without `-ConfirmBudget`; every stage that reaches Modal requires
-it.
+`-Only` selects stages by name (`test, setup, models, data, smoke, publish, research,
+pilot, structures, evidence-pilot, deploy`). The `test` stage runs locally. Modal stages
+require `-ConfirmBudget`.
 
-`deployment/cloud.ps1` runs every step below in order. It pushes to GitHub, runs the
-local checks, creates the volume and secret, downloads the models, builds the yeast
-snapshot and research data, runs the smoke test and the pilot, and deploys. Each step is
-idempotent, and the run stops at the first failed cloud step. It writes
-`data/cloud/run-*.log` and one JSON file per step. `-Only <stage>` reruns a single stage
-(`github`, `test`, `setup`, `models`, `data`, `research`, `smoke`, `pilot`, `deploy`).
+`deployment/cloud.ps1` runs `test`, `setup`, `models` and `data` by default.
+A failed check stops the run. Both `test` and `deploy` build a fresh UI bundle.
+The browser tests require Chrome. Review
+`data/cloud/build-snapshot.json`, then select `-Only "smoke,publish" -PublishSnapshot <id>`
+to smoke-test that candidate and publish it after the test passes. For an already verified
+candidate, use `-Only publish -PublishSnapshot <id>`. Run research, pilot and deploy as
+explicitly selected stages. The script records the steps in `data/cloud/run-*.log`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget
@@ -46,12 +46,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -Confir
 
 ```powershell
 uv run modal profile current             # confirm the workspace (prints no secrets)
-uv run modal volume create protloom-data
-$token = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_})
-uv run modal secret create protloom-runtime PROTLOOM_ACCESS_TOKEN=$token PROTLOOM_PREDICTION_ENABLED=0
+powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget -Only setup
 ```
 
-Keep `$token` in your password manager. MCP clients send it as `Authorization: Bearer`.
+Setup stores the generated token locally in `data/cloud/access-token.txt`. Keep it in
+your password manager. Private MCP clients send it as an `Authorization: Bearer` header.
 
 ## 2. Data and models (costly; requires `--confirm-budget`)
 
@@ -59,15 +58,24 @@ Keep `$token` in your password manager. MCP clients send it as `Authorization: B
 uv run modal run deployment/modal_operations.py --action readiness
 uv run modal run deployment/modal_operations.py --action download-models --confirm-budget
 uv run modal run deployment/modal_operations.py --action build-snapshot --subset yeast --confirm-budget
+uv run modal run deployment/modal_operations.py --action smoke --snapshot-id <id-from-build> --confirm-budget
 uv run modal run deployment/modal_operations.py --action publish --snapshot-id <id-from-build>
 ```
 
 `build-snapshot` downloads official files, reuses compatible embeddings, validates the
-result and commits the volume. It never publishes. Publishing moves `active_version.json`
-only, then commits the volume. Workers reload the volume when a request names a snapshot
-they have not seen yet.
+result and commits the volume. Use `--subset swissprot` for the Swiss-Prot FASTA and
+embeddings with the upstream UniProt GOA file plus the GO Consortium's UniProt-centric
+files for the 11 model organisms listed in the source recipe. The upstream GOA file can
+be large. Select the Consortium's archive with `--go-release YYYY-MM-DD`. The manifest
+records input hashes, source URLs, releases, and the build revision. Preserve those
+inputs alongside the manifest to replay the build. Inspect the per-source annotation
+counts before switching the pointer. Publishing moves `active_version.json` and commits
+the volume. Redeploy the serving app to pick up the published snapshot immediately.
+When replacing an active snapshot that has taxonomy constraints, stage the matching
+taxonomy source bundle beside the new GO ontology before building. The publish step
+requires the replacement to retain taxonomy constraints.
 
-### Optional: evidence research (v1.2)
+### Optional evidence research
 
 ```powershell
 uv run modal run deployment/modal_operations.py --action build-structures --snapshot-id afdb-yeast-v1 --confirm-budget
@@ -75,7 +83,7 @@ uv run modal run deployment/modal_operations.py --action pilot --config pilot-ye
 uv run modal run deployment/modal_operations.py --action evaluate --config pilot-yeast-evidence-modal.toml --confirm-budget
 ```
 
-Or `deployment\cloud.ps1 -Only structures,evidence-pilot`. `build-structures` runs on CPU
+Or `deployment\cloud.ps1 -ConfirmBudget -Only structures,evidence-pilot`. `build-structures` runs on CPU
 (8 vCPU, at most 4 h), fetches AlphaFold DB models for the active snapshot (cached on the
 volume). The job selects at most 256 public accessions in canonical order and writes
 to `research/artifacts/structure/<version>`. Product use requires separate validation
@@ -139,10 +147,9 @@ writer per experiment directory.
 
 ### Public access
 
-Verify the Modal Workspace usage and default net spend limits before a public release.
-The current Starter workspace uses a **$25 monthly usage limit** with a **$0 default
-net spend limit**. The workspace limit applies across apps. The Modal dashboard
-notes that volume storage charges may continue outside the workload stop.
+Verify the workspace usage and default net spend limits in the Modal dashboard
+before a public release. The workspace limit applies across apps. See the
+[connector directory notes](claude-directory.md) for listing materials.
 
 Deploy the same endpoint with the explicit public-release flag. The runtime secret
 stays available for private mode.
@@ -162,9 +169,10 @@ claude mcp add --transport http protloom https://rauf-yanmaz--protloom-mcp.us-ea
 
 Public mode uses the reference snapshot and already stored embeddings. Live
 providers, raw sequence input and generative enrichment are disabled. The
-shared Modal Dict allows 12 inference invocations per UTC day, including
-two invocations for a full comparison. It consumes a slot before dispatch and
-keeps it if the worker fails. Quota errors block new inference.
+shared Modal Dict allows 12 inference invocations per UTC day across all callers.
+A comparison uses one baseline invocation and a second when accepted assumptions
+change the input. Dispatch consumes a slot even if the worker fails. Quota errors
+block new inference.
 To restore bearer-token access, deploy with the public-release flag unset.
 
 ## 4. Incidents

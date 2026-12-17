@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 ui/node_modules/
 ui/dist/
 ui/test-results/
@@ -13,6 +14,7 @@ ui/playwright-report/
 /data/
 /models/
 /results/
+/Claude outputs/
 *.duckdb
 *.faiss
 *.h5
@@ -23,10 +25,10 @@ ui/playwright-report/
 
 # Built UI bundle (rebuilt by npm --prefix ui run build)
 src/protloom/mcp/static/
+ui/tests/e2e/dist/
 
 # Secrets and local settings
 .env
 .env.*
 *.pem
 .modal.toml
-ui/tests/e2e/dist/

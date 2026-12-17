@@ -8,6 +8,7 @@ rows or contributors to prototypes, frequencies or co-occurrence.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -38,6 +39,7 @@ class RequestState:
     query_row: int | None = None  # reference row of the query itself (structure lookup)
     query_neighbors: Neighbors = field(init=False)
     _neighbor_cache: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
+    _direct_cache: dict[int, list[str]] = field(default_factory=dict)
     _visible_cache: dict[tuple, VisibleKnowledge] = field(default_factory=dict)
     _aspect_cols: dict[Aspect, np.ndarray] = field(default_factory=dict)
 
@@ -106,10 +108,27 @@ class RequestState:
             :k
         ]
 
-    def term_counts(self, cols: np.ndarray) -> np.ndarray:
+    def statistical_reference(self, context_rows: np.ndarray) -> np.ndarray:
+        """Rows to exclude from the shared statistics for one aspect."""
+        hashes = {self.snapshot.row_sequence_hash[r] for r in context_rows if r >= 0}
+        return np.unique(
+            np.concatenate(
+                (
+                    self.excluded,
+                    np.asarray(
+                        [r for h in hashes for r in self.snapshot.rows_with_sequence(h)],
+                        dtype=np.int64,
+                    ),
+                    context_rows[context_rows >= 0],
+                )
+            )
+        )
+
+    def term_counts(self, cols: np.ndarray, excluded: np.ndarray | None = None) -> np.ndarray:
         """Positive counts per column with excluded rows removed."""
         base = self.snapshot.term_count[cols]
-        return base - excluded_counts(self.snapshot.labels.propagated, self.excluded, cols)
+        rows = self.excluded if excluded is None else excluded
+        return base - excluded_counts(self.snapshot.labels.propagated, rows, cols)
 
     def taxon_decision(self, term: str, taxon: int | None):
         key = (term, taxon)
@@ -125,27 +144,28 @@ class RequestState:
         if not self.snapshot.taxonomy.available:
             return self.term_counts(cols)
         matrix = self.snapshot.labels.propagated_csc
-        return np.array(
-            [
-                sum(
-                    not self.is_excluded(int(r))
-                    and self.taxon_decision(
-                        str(self.snapshot.term_ids[c]), self.snapshot.row_taxa[int(r)]
-                    )
-                    != "incompatible"
-                    for r in matrix.indices[matrix.indptr[c] : matrix.indptr[c + 1]]
-                )
-                for c in cols
-            ],
-            dtype=int,
-        )
+        taxa = self.snapshot.row_taxa
+        counts = np.zeros(len(cols), dtype=int)
+        for i, col in enumerate(cols):
+            term = str(self.snapshot.term_ids[col])
+            rows = matrix.indices[matrix.indptr[col] : matrix.indptr[col + 1]]
+            grouped = Counter(taxa[int(r)] for r in rows if not self.is_excluded(int(r)))
+            counts[i] = sum(
+                n
+                for taxon, n in grouped.items()
+                if self.taxon_decision(term, taxon) != "incompatible"
+            )
+        return counts
 
-    def annotated_total(self, aspect: Aspect) -> int:
+    def annotated_total(self, aspect: Aspect, excluded: np.ndarray | None = None) -> int:
         """Proteins with any policy positive in ``aspect``, excluded rows removed."""
         annotated = self.snapshot.aspect_annotated[aspect]
-        return int(annotated.sum() - annotated[self.excluded].sum())
+        rows = self.excluded if excluded is None else excluded
+        return int(annotated.sum() - annotated[rows].sum())
 
-    def prototype_view(self, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def prototype_view(
+        self, cols: np.ndarray, excluded: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """``(sums (n, d), support (n,), available (n,))`` for columns, excluded removed.
 
         ``available`` is False where no prototype exists or leave-out support falls below
@@ -160,11 +180,15 @@ class RequestState:
             pos = positions[has].astype(np.int64)
             sums[has] = snap.prototypes.sums[pos]
             support[has] = snap.prototypes.support[pos]
-            if self.excluded.size:
-                member = snap.labels.propagated[self.excluded][:, cols[has]].toarray()
-                if member.any():
-                    sums[has] -= member.T @ snap.vectors.vectors(self.excluded).astype(np.float64)
-                    support[has] -= member.sum(axis=0).astype(np.int64)
+            rows = self.excluded if excluded is None else excluded
+            if rows.size:
+                member = snap.labels.propagated[rows][:, cols[has]]
+                used = np.flatnonzero(member.getnnz(axis=1))
+                if used.size:
+                    sums[has] -= member[used].T @ snap.vectors.vectors(rows[used]).astype(
+                        np.float64
+                    )
+                    support[has] -= np.asarray(member.sum(axis=0)).ravel().astype(np.int64)
         available = has & (support >= self.method.candidates.min_prototype_support)
         sums[~available] = 0.0
         return sums, support, available
@@ -187,7 +211,9 @@ class RequestState:
         partition is hidden only when the protein actually carries it (otherwise there
         is nothing to hide and the result is the protein's base visible state)."""
         target = None if target_col is None else str(self.snapshot.term_ids[target_col])
-        terms = self.direct_terms(row)
+        if row not in self._direct_cache:
+            self._direct_cache[row] = self.direct_terms(row)
+        terms = self._direct_cache[row]
         if target is not None and not any(self.snapshot.ontology.entails(t, target) for t in terms):
             target = None
         key = (row, target, aspect, category)

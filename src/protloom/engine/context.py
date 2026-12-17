@@ -46,8 +46,8 @@ def _row_hash(seed: int, rows: np.ndarray, cols: np.ndarray, salt: str) -> np.nd
 def _ic_jaccard(a: frozenset[str], b: frozenset[str], ic: dict[str, float]) -> float:
     if not a or not b:
         return 0.0
-    inter = sum(ic.get(t, 0.0) for t in a & b)
-    union = sum(ic.get(t, 0.0) for t in a | b)
+    inter = math.fsum(ic.get(t, 0.0) for t in a & b)
+    union = math.fsum(ic.get(t, 0.0) for t in a | b)
     return inter / union if union > 0 else 0.0
 
 
@@ -64,30 +64,26 @@ def relevance_components(
     E (evidence reliability of the label) for every pool row, each in [0, 1]."""
     snap = state.snapshot
     proteins, protein_index = np.unique(pool.rows, return_inverse=True)
-    vectors = snap.vectors.vectors(proteins) if observed_only else snap.vectors.vectors(pool.rows)
-    s = np.clip(vectors @ state.query_vector, 0.0, 1.0)
-    if observed_only:
-        s = s[protein_index]
+    vectors = snap.vectors.vectors(proteins)
+    # The sequence component must be identical for every GO term paired with a protein.
+    similarity = np.einsum("ij,j->i", vectors, state.query_vector)
+    s = np.clip(similarity, 0.0, 1.0)[protein_index]
 
     query_terms = state.knowledge.terms()
     a = np.zeros(len(pool))
     if query_terms:
         ic = {t: float(snap.term_ic[snap.term_col[t]]) for t in query_terms if t in snap.term_col}
-        cache: dict[tuple, float] = {}
-        for i in range(len(pool)):
-            target = int(pool.cols[i])
-            key = (int(pool.rows[i]), target)
-            if key not in cache:
-                vis = state.reference_visible(int(pool.rows[i]), target, aspect, category)
-                for t in vis.terms() - ic.keys():
+        overlaps: dict[frozenset[str], float] = {}
+        for i, (row, col) in enumerate(zip(pool.rows, pool.cols, strict=True)):
+            terms = state.reference_visible(int(row), int(col), aspect, category).terms()
+            if terms not in overlaps:
+                for t in terms - ic.keys():
                     if t in snap.term_col:
                         ic[t] = float(snap.term_ic[snap.term_col[t]])
-                cache[key] = (
-                    np.nan
-                    if observed_only and not vis.terms()
-                    else _ic_jaccard(vis.terms(), query_terms, ic)
+                overlaps[terms] = (
+                    np.nan if observed_only and not terms else _ic_jaccard(terms, query_terms, ic)
                 )
-            a[i] = cache[key]
+            a[i] = overlaps[terms]
 
     rank = {c.col: c.rank for c in candidates}
     n_cand = max(len(candidates), 1)
@@ -97,7 +93,7 @@ def relevance_components(
     if observed_only:
         dots = (vectors.astype(np.float64) @ sums.T)[protein_index, inverse]
     else:
-        dots = np.einsum("ij,ij->i", vectors.astype(np.float64), sums[inverse])
+        dots = np.einsum("ij,ij->i", vectors[protein_index].astype(np.float64), sums[inverse])
     norms2 = np.einsum("ij,ij->i", sums, sums)[inverse]
     own = (pool.label == Label.POSITIVE).astype(np.float64)  # remove the row's own vector
     loo_norm = np.sqrt(np.maximum(norms2 - 2 * own * dots + own, 1e-12))

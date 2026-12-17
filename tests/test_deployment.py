@@ -36,6 +36,32 @@ def test_costly_actions_require_explicit_budget_confirmation():
         modal_operations.main.info.raw_f(action="build-snapshot")
 
 
+def test_build_snapshot_only_stages(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from protloom.data import snapshots, sync
+
+    operations = load_modal_module(OPERATIONS)
+    published = []
+    commits = []
+    monkeypatch.setattr(operations, "DATA", str(tmp_path))
+    monkeypatch.setattr(operations, "_sources", lambda *_: tmp_path)
+    monkeypatch.setattr(operations, "_compatibility", lambda _: None)
+    monkeypatch.setattr(operations, "volume", SimpleNamespace(commit=lambda: commits.append(True)))
+    monkeypatch.setattr(snapshots, "publish", lambda _, sid: published.append(sid))
+    monkeypatch.setattr(
+        snapshots, "read_manifest", lambda _: SimpleNamespace(counts={}, coverage={})
+    )
+    monkeypatch.setattr(
+        sync, "apply_update", lambda *_, **__: (tmp_path, SimpleNamespace(summary=dict))
+    )
+    operate = operations.operate.local
+    assert operate("build-snapshot", snapshot_id="candidate")["published"] is False
+    assert published == [] and len(commits) == 1
+    assert operate("publish", snapshot_id="candidate") == {"active": "candidate"}
+    assert published == ["candidate"] and len(commits) == 2
+
+
 def test_names_and_scale_to_zero():
     modal_app = load_modal_module(MODULE)
     assert modal_app.app.name == "protloom"
@@ -60,14 +86,14 @@ def test_cloud_script_stage_lists_cover_every_gate():
         assert match, name
         return set(re.findall(r'"([a-z-]+)"', match.group(1)))
 
-    local, metered, optional = (
+    local, metered, defaults = (
         listed("LocalStages"),
         listed("MeteredStages"),
-        listed("OptionalStages"),
+        listed("Only"),
     )
-    gated = set(re.findall(r'Should-Run "([a-z-]+)"', source))
+    gated = set(re.findall(r'\$selected -contains "([a-z-]+)"', source))
     assert gated == local | metered, gated.symmetric_difference(local | metered)
     assert not (local & metered)  # a stage is local or metered, never both
-    assert optional <= metered  # opt-in stages all reach Modal
+    assert defaults == {"test", "setup", "models", "data"}
     # Local-only runs must not be refused for budget reasons.
     assert "$metered -and -not $ConfirmBudget" in source

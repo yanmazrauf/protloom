@@ -1,4 +1,4 @@
-"""Multi-evidence boundary (addendum v1.2): default-off regression, optional channels,
+"""Optional evidence: default-off regression, optional channels,
 fail-closed behavior and leakage/missingness semantics."""
 
 import json
@@ -27,7 +27,7 @@ from protloom.schemas import CandidateOrigin, ChannelStatus
 from tests.conftest import reference_query, ridge_scorer
 
 GOLDEN = Path(__file__).parent / "fixtures" / "golden_default_path.json"
-ORIGINAL_CONTEXT_KEYS = {
+GOLDEN_CONTEXT_KEYS = {
     "policy",
     "budget",
     "rows",
@@ -61,7 +61,7 @@ def _predict(snapshot, method, row, with_known, policy, **kwargs):
     )
 
 
-def test_default_off_path_reproduces_pre_evidence_outputs(snapshot, method):
+def test_default_off_path_matches_reference_outputs(snapshot, method):
     golden = json.loads(GOLDEN.read_text())
     for row, with_known in ((30, False), (57, True), (200, True)):
         accession = reference_query(snapshot, row)[2]
@@ -72,8 +72,8 @@ def test_default_off_path_reproduces_pre_evidence_outputs(snapshot, method):
                 assert aspect.outcome.value == exp["outcome"]
                 if exp["context"]:
                     got = aspect.context.model_dump(mode="json")
-                    assert {k: got[k] for k in ORIGINAL_CONTEXT_KEYS} == {
-                        k: exp["context"][k] for k in ORIGINAL_CONTEXT_KEYS
+                    assert {k: got[k] for k in GOLDEN_CONTEXT_KEYS} == {
+                        k: exp["context"][k] for k in GOLDEN_CONTEXT_KEYS
                     }
                 got_preds = [
                     [p.go_id, round(p.score, 6), sorted(o.value for o in p.evidence.origins)]

@@ -29,6 +29,7 @@ from protloom.ontology import (
 )
 from protloom.providers.quickgo import QuickGOClient
 from protloom.providers.uniprot import ProviderUnavailableError, UniProtClient
+from protloom.results import align_changes, summarize_annotations
 from protloom.schemas import (
     AnalysisResult,
     Annotation,
@@ -43,12 +44,9 @@ from protloom.schemas import (
     ResolutionStatus,
     ResolvedProtein,
     Status,
-    TermChange,
 )
 
 log = logging.getLogger(__name__)
-
-MAX_DISPLAYED_ANNOTATIONS = 300
 
 
 class PredictionGate:
@@ -102,8 +100,6 @@ class ProtLoomService:
         self.gate = PredictionGate(settings)
         self.reserve_prediction = reserve_prediction
 
-    # ------------------------------------------------------------------ snapshot
-
     def _snapshot(self) -> Snapshot | None:
         if self.registry is None:
             return None
@@ -128,8 +124,6 @@ class ProtLoomService:
             "prediction_enabled": self.settings.prediction_enabled and self.backend is not None,
             "live_providers": self.settings.live_providers,
         }
-
-    # ------------------------------------------------------------------ search
 
     def search(
         self, name: str, organism: str | None, limit: int
@@ -170,11 +164,9 @@ class ProtLoomService:
             f"Results from reference snapshot {snapshot.id} (live search unavailable).",
         )
 
-    # ------------------------------------------------------------------ analysis
-
     def analyze(self, query: ProteinQuery) -> AnalysisResult:
         """Resolve identity and known annotations without prediction."""
-        return _trim(self._analyze(query)[0])
+        return summarize_annotations(self._analyze(query)[0])
 
     def _analyze(self, query: ProteinQuery) -> tuple[AnalysisResult, str | None]:
         """Resolve identity and known annotations. Returns ``(result, sequence)``."""
@@ -353,10 +345,17 @@ class ProtLoomService:
                 )
                 for a in snapshot.store.annotations([record.protein_id])
             ]
-            result.warnings.append(
-                f"Annotations from snapshot {snapshot.id} "
-                f"(cutoff {snapshot_versions(snapshot).snapshot_cutoff})."
-            )
+            if snapshot.manifest.kind == "real_subset":
+                result.warnings.append(
+                    "This reference uses selected annotation sources. Missing records may "
+                    "reflect gaps in coverage."
+                )
+            if not rows:
+                result.annotation_source = "unavailable"
+                result.warnings.append(
+                    "No GO records for this accession in the reference snapshot."
+                )
+                return
         result.annotation_source = source
         names = snapshot.store.term_names(r[0] for r in rows)
         seen: set[tuple] = set()
@@ -445,8 +444,6 @@ class ProtLoomService:
                 )
             )
 
-    # ------------------------------------------------------------------ prediction
-
     def _known_terms(self, result: AnalysisResult) -> tuple[list[KnownTermIn], list[str]]:
         known: dict[str, float] = {}
         for ann in [*result.known_annotations, *result.assumptions]:
@@ -460,14 +457,22 @@ class ProtLoomService:
         return [KnownTermIn(go_id=g, reliability=r) for g, r in sorted(known.items())], negated
 
     def predict(self, query: ProteinQuery) -> AnalysisResult:
+        deadline = time.monotonic() + self.settings.request_timeout_s
         result, sequence = self._analyze(query)
         if result.status != Status.OK or sequence is None:
-            return _trim(result)
+            return summarize_annotations(result)
         assert result.versions is not None  # set for every OK analysis
-        return _trim(self._run(query, result, sequence, result.versions.snapshot_id))
+        return summarize_annotations(
+            self._run(query, result, sequence, result.versions.snapshot_id, deadline)
+        )
 
     def _run(
-        self, query: ProteinQuery, result: AnalysisResult, sequence: str, snapshot_id: str
+        self,
+        query: ProteinQuery,
+        result: AnalysisResult,
+        sequence: str,
+        snapshot_id: str,
+        deadline: float,
     ) -> AnalysisResult:
         result.evidence = EvidenceStatus(
             requested_mode="generative_enrichment" if query.generative_enrichment else "standard",
@@ -476,6 +481,11 @@ class ProtLoomService:
         if self.backend is None:
             result.status = Status.MODEL_UNAVAILABLE
             result.message = "No prediction backend is configured."
+            return result
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            result.status = Status.TIMEOUT
+            result.message = "Prediction exceeded the request time limit."
             return result
         refusal = self.gate.acquire()
         if refusal:
@@ -503,6 +513,7 @@ class ProtLoomService:
             generative_enrichment=query.generative_enrichment,
             generative_allowed=self.settings.generative_enrichment,
             reference_embedding_only=self.settings.public_serving,
+            timeout_s=remaining,
         )
         start = time.perf_counter()
         try:
@@ -518,7 +529,19 @@ class ProtLoomService:
                     result.status = Status.CAPACITY_EXHAUSTED
                     result.message = "The shared public prediction quota has been reached."
                     return result
-            response = self.backend(request)
+            try:
+                response = self.backend(request)
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+            except TimeoutError:
+                result.status = Status.TIMEOUT
+                result.message = "Prediction exceeded the request time limit."
+                return result
+            except Exception as exc:
+                log.warning("Prediction backend failed: %s", type(exc).__name__)
+                result.status = Status.MODEL_UNAVAILABLE
+                result.message = "The prediction worker could not complete the request."
+                return result
         finally:
             self.gate.release()
         log.info(
@@ -553,25 +576,43 @@ class ProtLoomService:
 
     def compare(self, query: ProteinQuery, additional: list[str]) -> ComparisonResult:
         """Before/after predictions with the same protein, snapshot and settings."""
+        deadline = time.monotonic() + self.settings.request_timeout_s
         base, sequence = self._analyze(query)
         if base.status != Status.OK or base.versions is None or sequence is None:
-            return ComparisonResult(status=base.status, message=base.message, before=_trim(base))
+            return ComparisonResult(
+                status=base.status, message=base.message, before=summarize_annotations(base)
+            )
         assert self.registry is not None
         snapshot_id = base.versions.snapshot_id
         snapshot = self.registry.get(snapshot_id)
-        before = _trim(self._run(query, base.model_copy(deep=True), sequence, snapshot_id))
-        if before.status != Status.OK or before.versions is None:
-            return ComparisonResult(status=before.status, message=before.message, before=before)
         after_query = query.model_copy(
             update={"assumptions": list(dict.fromkeys([*query.assumptions, *additional]))}
         )
-        after = base
+        after = base.model_copy(deep=True)
         after.assumptions = []
         after.rejected_assumptions = []
         self._attach_assumptions(after_query.assumptions, snapshot, after)
         if after.status != Status.OK:
-            return ComparisonResult(status=after.status, message=after.message, before=before)
-        after = _trim(self._run(after_query, after, sequence, snapshot_id))
+            return ComparisonResult(
+                status=after.status, message=after.message, before=summarize_annotations(base)
+            )
+        knowledge_changed = self._known_terms(after) != self._known_terms(base)
+        before = summarize_annotations(self._run(query, base, sequence, snapshot_id, deadline))
+        if before.status != Status.OK or before.versions is None:
+            return ComparisonResult(status=before.status, message=before.message, before=before)
+        known_before = {a.go_id for a in before.assumptions}
+        added = [a.go_id for a in after.assumptions if a.go_id not in known_before]
+        if added and knowledge_changed:
+            after = summarize_annotations(
+                self._run(after_query, after, sequence, snapshot_id, deadline)
+            )
+        else:
+            after = before.model_copy(
+                update={
+                    "assumptions": after.assumptions,
+                    "rejected_assumptions": after.rejected_assumptions,
+                }
+            )
         if after.status != Status.OK or after.versions is None:
             return ComparisonResult(
                 status=after.status, message=after.message, before=before, after=after
@@ -585,61 +626,10 @@ class ProtLoomService:
             status=Status.OK,
             before=before,
             after=after,
-            added_assumptions=[
-                a.go_id
-                for a in after.assumptions
-                if a.go_id not in {b.go_id for b in before.assumptions}
-            ],
-            changes=align_changes(before, after),
+            added_assumptions=added,
+            changes=align_changes(before, after, snapshot.ontology),
             comparable=comparable,
             message=None
             if comparable
             else "Snapshots, methods or evidence modes differ; scores not comparable.",
         )
-
-
-def _trim(result: AnalysisResult) -> AnalysisResult:
-    """Bound the payload: annotation lists beyond the display cap are summarized."""
-    total = len(result.known_annotations)
-    if total > MAX_DISPLAYED_ANNOTATIONS:
-        result.known_annotations = result.known_annotations[:MAX_DISPLAYED_ANNOTATIONS]
-        result.warnings.append(f"Showing {MAX_DISPLAYED_ANNOTATIONS} of {total} annotations.")
-    return result
-
-
-def align_changes(before: AnalysisResult, after: AnalysisResult) -> list[TermChange]:
-    def index(result: AnalysisResult) -> dict[str, tuple]:
-        return {p.go_id: (p, a.aspect) for a in result.predictions for p in a.predictions}
-
-    b, a = index(before), index(after)
-    now_known = {x.go_id for x in after.assumptions}
-    changes = []
-    for go_id in sorted(set(b) | set(a)):
-        pb = b.get(go_id, (None, None))[0]
-        pa = a.get(go_id, (None, None))[0]
-        ref = pa or pb
-        if pb and not pa:
-            kind = "now_known" if go_id in now_known else "removed"
-        elif pa and not pb:
-            kind = "new"
-        elif abs(pa.score - pb.score) > 1e-6 or pa.rank != pb.rank:
-            kind = "changed"
-        else:
-            kind = "unchanged"
-        changes.append(
-            TermChange(
-                go_id=go_id,
-                name=ref.name,
-                aspect=ref.aspect,
-                change=kind,
-                before_score=pb.score if pb else None,
-                after_score=pa.score if pa else None,
-                before_rank=pb.rank if pb else None,
-                after_rank=pa.rank if pa else None,
-            )
-        )
-    order = {"new": 0, "now_known": 1, "removed": 2, "changed": 3, "unchanged": 4}
-    return sorted(changes, key=lambda c: (order[c.change], c.aspect.value, c.go_id))
-
-
-# ---------------------------------------------------------------------- worker side
