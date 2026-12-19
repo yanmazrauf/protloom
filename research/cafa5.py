@@ -1,4 +1,4 @@
-"""Offline CAFA5 partial-knowledge assessment on reviewed S. cerevisiae proteins."""
+"""Offline CAFA5 partial-knowledge assessment across four organisms."""
 
 import argparse
 import gzip
@@ -7,6 +7,8 @@ import json
 import tarfile
 from collections import defaultdict
 from pathlib import Path
+
+import h5py
 
 from protloom.config import MethodConfig
 from protloom.data.preparation import (
@@ -25,39 +27,50 @@ from research.runner import RunConfig, run
 ROOT = Path("data/cafa5")
 SOURCE = Path("data/sources/swissprot-curated")
 ARCHIVE = Path("data/verification/cafa5-official-22381862/full_evaluation.tar.gz")
-SNAPSHOT = ROOT / "snapshots/yeast"
-OUTPUT = Path("results/holdout")
-COHORT = ROOT / "holdout"
+TAXA = {9606: "human", 10090: "mouse", 10116: "rat", 559292: "yeast"}
+GAF = [Path(f"data/temporal/sources/{name}-after.gaf.gz") for name in TAXA.values()]
+SNAPSHOT = ROOT / "snapshots/multispecies"
+OUTPUT = Path("results/cafa5-multispecies")
+COHORT = ROOT / "multispecies"
 EXCLUDED = Path(__file__).resolve().parents[1] / "benchmarks/cafa5/excluded.txt"
-SIZE = 64
+PER_TAXON = 64
+SIZE = PER_TAXON * len(TAXA)
 
 
 def prepare() -> None:
     if SNAPSHOT.exists():
         raise FileExistsError("Use a fresh directory for preparation")
     ROOT.mkdir(parents=True, exist_ok=True)
-    fasta = ROOT / "yeast.fasta.gz"
+    fasta = ROOT / "multispecies.fasta.gz"
+    tags = tuple(f" OX={taxon} ".encode() for taxon in TAXA)
     with gzip.open(SOURCE / "proteins.fasta.gz", "rb") as source, gzip.open(fasta, "wb") as out:
         keep = False
         for line in source:
             if line.startswith(b">"):
-                keep = b" OX=559292 " in line
+                keep = any(tag in line for tag in tags)
             if keep:
                 out.write(line)
-    ids = {r.accession for r in iter_fasta(fasta) if r.reviewed}
-    known = cohort(ids)
-    # Admit only dated reference rows whose protein-term pair was already known at t0.
-    gaf = ROOT / "reference.gaf.gz"
-    with gzip.open(SOURCE / "yeast.gaf.gz", "rt") as source_gaf, gzip.open(gaf, "wt") as dst:
-        for row in source_gaf:
-            if row.startswith("!"):
-                continue
-            fields = row.split("\t")
-            if fields[4] in known.get(fields[1], set()) and "NOT" not in fields[3].split("|"):
-                dst.write(row)
+    proteins = {
+        r.accession: (r.taxon_id, hashlib.sha256(r.sequence.encode()).hexdigest())
+        for r in iter_fasta(fasta)
+        if r.reviewed and r.taxon_id in TAXA
+    }
+    known = cohort(proteins)
+    gaf = ROOT / "multispecies.gaf.gz"
+    with gzip.open(gaf, "wt") as dst:
+        for path in GAF:
+            with gzip.open(path, "rt") as source_gaf:
+                for row in source_gaf:
+                    if row.startswith("!"):
+                        continue
+                    fields = row.split("\t")
+                    if fields[4] in known.get(fields[1], set()) and "NOT" not in fields[3].split(
+                        "|"
+                    ):
+                        dst.write(row)
     release = uniprot_release(SOURCE / "reldate.txt") or "unknown"
     h5 = SOURCE / "per-protein.h5"
-    files = [ARCHIVE, SOURCE / "proteins.fasta.gz", SOURCE / "yeast.gaf.gz", h5]
+    files = [ARCHIVE, SOURCE / "proteins.fasta.gz", *GAF, h5]
     records = [SourceRecord(name=p.name, sha256=sha256_file(p)) for p in files]
     sources = SourceFiles(fasta, [gaf], ROOT / "go-basic.obo", records, release)
     encoder = EncoderRecord(
@@ -65,7 +78,7 @@ def prepare() -> None:
     )
     _, report = build_snapshot(
         ROOT,
-        "yeast",
+        SNAPSHOT.name,
         "research",
         sources,
         lambda rows: H5Embeddings(h5).rows(r.accession for r in rows),
@@ -76,7 +89,7 @@ def prepare() -> None:
     print(report)
 
 
-def cohort(ids: set[str]) -> dict[str, set[str]]:
+def cohort(proteins: dict[str, tuple[int, str]]) -> dict[str, set[str]]:
     known: dict[str, set[str]] = defaultdict(set)
     truth: dict[str, set[str]] = defaultdict(set)
     with tarfile.open(ARCHIVE) as archive:
@@ -88,7 +101,7 @@ def cohort(ids: set[str]) -> dict[str, set[str]]:
             assert handle is not None
             for line in handle:
                 protein, term, _ = line.decode().split()
-                if protein in ids:
+                if protein in proteins:
                     store[protein].add(term)
         for name in ["go-basic.obo", "IA_t0.tsv", "toi_2025_03.tsv"]:
             handle = archive.extractfile("full_evaluation/" + name)
@@ -97,22 +110,41 @@ def cohort(ids: set[str]) -> dict[str, set[str]]:
 
     ontology = Ontology.from_obo(ROOT / "go-basic.obo")
     excluded = set(EXCLUDED.read_text().split())
+    blocked = {digest for p, (_, digest) in proteins.items() if p in excluded}
+    with h5py.File(SOURCE / "per-protein.h5", "r") as vectors:
+        available = {
+            p for p in truth if p not in excluded and proteins[p][1] not in blocked and p in vectors
+        }
     toi = set((ROOT / "toi_2025_03.tsv").read_text().split())
     eligible_counts = {}
     for aspect in Aspect:
         eligible = {}
         for protein, labels in truth.items():
-            if protein in excluded:
+            if protein not in available:
                 continue
             visible = known[protein]
             novel = ontology.closure(labels) - ontology.closure(visible) - ROOTS
             terms = {t for t in novel & toi if ontology.aspect(t) == aspect}
             if terms and any(ontology.aspect(t) == aspect for t in visible):
                 eligible[protein] = terms
-        eligible_counts[aspect.value] = len(eligible)
-        targets = sorted(eligible, key=sample_key)[:SIZE]
-        if len(targets) != SIZE:
-            raise ValueError("Insufficient eligible targets")
+        counts = {}
+        targets = []
+        seen = set()
+        for taxon, name in TAXA.items():
+            pool = [p for p in eligible if proteins[p][0] == taxon]
+            counts[name] = len(pool)
+            selected = []
+            for p in sorted(pool, key=sample_key):
+                digest = proteins[p][1]
+                if digest not in seen:
+                    selected.append(p)
+                    seen.add(digest)
+                if len(selected) == PER_TAXON:
+                    break
+            if len(selected) != PER_TAXON:
+                raise ValueError(f"Insufficient eligible {name} targets in {aspect}")
+            targets.extend(selected)
+        eligible_counts[aspect.value] = counts
         folder = COHORT / aspect.value
         write_pairs(folder / "known.tsv", {p: known[p] for p in targets})
         write_pairs(folder / "ground_truth.tsv", {p: eligible[p] for p in targets})
@@ -124,13 +156,13 @@ def cohort(ids: set[str]) -> dict[str, set[str]]:
 
 
 def sample_key(accession: str) -> str:
-    return hashlib.sha256(f"protloom-independent-pk:{accession}".encode()).hexdigest()
+    return hashlib.sha256(f"protloom-multispecies-pk:{accession}".encode()).hexdigest()
 
 
 def config(aspect: Aspect) -> RunConfig:
     folder = COHORT / aspect.value
     return RunConfig(
-        name=f"yeast-pk-{aspect.value}",
+        name=f"multispecies-pk-{aspect.value}",
         snapshot=SNAPSHOT,
         targets=folder / "targets.tsv",
         known=folder / "known.tsv",
