@@ -2,16 +2,23 @@
 
 ## Study design
 
-The [CAFA5 study](../benchmarks/cafa5) evaluates the production method
-on 165 previously unused proteins. It compares the full ranking with both
-score components, term frequency and the organizers’ BLAST, ProtT5 and
-non-experimental annotation predictions. The analysis uses paired uncertainty
-estimates, official evaluation files and the same targets for all methods.
+The [four-organism temporal study](../benchmarks/temporal) informed the
+choice of scoring rule. We then fixed the rule and tested it on
+[652 held-out CAFA5 proteins](../benchmarks/cafa5) from human, mouse, rat
+and yeast. Each organism contributes 64 targets per GO aspect. Earlier
+targets and exact sequence matches were excluded.
 
-The [four-organism temporal study](../benchmarks/temporal) informed method
-selection. It is development evidence. The [CAFA5 report](../benchmarks/cafa5#reproduction)
-contains the instructions for reproducing the independent target evaluation.
-Both protocols use [shared metrics](../benchmarks/metrics.py). Raw downloads,
+The primary comparison holds the reference data fixed. It asks how much
+the complete ranking gains over local ProtT5 neighbor transfer. We also
+report the TabICLv2 component, term frequency and three published CAFA5
+baselines. The [reproduction guide](../benchmarks/cafa5#reproduction) covers
+input files, inference, official scoring and paired uncertainty estimates.
+The [encoder comparison](../benchmarks/cafa5#sequence-encoder-check) tests
+retrieval on a smaller reference set and has no role in model selection.
+
+The split separates target proteins. The CAFA5 release is shared with the
+[earlier yeast study](https://github.com/yanmazrauf/protloom/tree/8472d866d59cfcf416d489fee48d2fa768a10aee/benchmarks/cafa5).
+The studies use [shared metrics](../benchmarks/metrics.py). Raw downloads,
 snapshots and model weights stay outside Git.
 
 ## Software verification

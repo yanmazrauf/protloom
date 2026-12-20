@@ -70,65 +70,68 @@ exclusions, evidence policy and conditions under which ProtLoom abstains.
 
 ## Evaluation
 
-We asked whether adding query-specific tabular inference improves on
-nearest-neighbor transfer when both methods have access to the same reference.
-We fixed the scoring rule after a [four-organism development study](benchmarks/temporal)
-and evaluated it on a separate sample of **165 previously unused yeast
-proteins** from the [CAFA5 partial-knowledge task](https://doi.org/10.5281/zenodo.22381862).
+Does query-specific tabular inference improve on transfer from similar
+proteins? We fixed the scoring rule after a [development study](benchmarks/temporal)
+and evaluated **652 previously unused proteins** from the
+[CAFA5 partial-knowledge task](https://doi.org/10.5281/zenodo.22381862).
+Each GO aspect includes 64 human, 64 mouse, 64 rat and 64 yeast proteins.
+Some proteins qualify in several aspects, giving 768 protein–aspect pairs.
 
-Each aspect contains 64 targets with prior knowledge in that aspect and at
-least one newly recorded term. Some proteins qualify in multiple aspects.
-We excluded previous evaluation targets and exact sequence matches. The
-192 protein–aspect pairs were identical across methods.
+Each target had known annotations at the CAFA5 submission deadline and
+acquired at least one additional term by March 2025. We removed known terms
+and their ancestors from scoring. All seven methods faced the same targets
+and 4,292 new protein–term pairs after ontology propagation.
 
-### Ranking and threshold performance
+### Performance on held-out proteins
 
-Each cell reports **Fmax / MAP**. Fmax summarizes precision and recall at
-the best common threshold within an aspect. Mean average precision (MAP)
-measures the ordering of new terms within each protein. Higher is better
-for both metrics.
+Each cell gives **Fmax / MAP**. Fmax measures precision and recall at the
+best shared threshold for each method and aspect. Mean average precision
+(MAP) measures how early newly recorded terms appear in each protein’s
+ranking. Higher values are better for both metrics.
 
 | Method | MF | BP | CC |
 | --- | ---: | ---: | ---: |
-| ProtLoom | 0.166 / 0.143 | 0.160 / 0.159 | 0.178 / 0.192 |
-| Local ProtT5 10-NN | 0.135 / 0.118 | 0.166 / 0.151 | 0.196 / 0.178 |
-| TabICLv2 component | 0.182 / 0.158 | 0.170 / 0.129 | 0.176 / 0.186 |
-| Term frequency | 0.107 / 0.110 | 0.114 / 0.109 | 0.091 / 0.109 |
-| CAFA5 BLAST | 0.133 / 0.137 | 0.085 / 0.045 | 0.104 / 0.117 |
-| CAFA5 ProtT5 5-NN | 0.146 / 0.085 | 0.118 / 0.041 | 0.140 / 0.117 |
-| CAFA5 non-experimental | 0.078 / 0.020 | 0.096 / 0.029 | 0.215 / 0.130 |
+| ProtLoom | 0.156 / 0.203 | 0.149 / 0.155 | 0.261 / 0.291 |
+| Local ProtT5 10-NN | 0.144 / 0.159 | 0.113 / 0.109 | 0.225 / 0.203 |
+| TabICLv2 component | 0.155 / 0.197 | 0.146 / 0.153 | 0.235 / 0.267 |
+| Term frequency | 0.085 / 0.102 | 0.119 / 0.119 | 0.167 / 0.169 |
+| CAFA5 BLAST | 0.148 / 0.138 | 0.076 / 0.056 | 0.223 / 0.179 |
+| CAFA5 ProtT5 5-NN | 0.155 / 0.102 | 0.089 / 0.044 | 0.227 / 0.149 |
+| CAFA5 non-experimental | 0.174 / 0.087 | 0.120 / 0.038 | 0.262 / 0.129 |
 
-**Primary comparison.** ProtLoom had higher observed MAP than local 10-NN in
-all three aspects. Fmax increased by 0.032 in MF and decreased by 0.006 in
-BP and 0.018 in CC. The paired intervals for all six differences included
-zero. These results do not establish a consistent gain over 10-NN.
+**Comparison with local 10-NN.** Both methods used the same reference data.
+ProtLoom improved MAP by 0.045 in MF, 0.046 in BP and 0.088 in CC. The
+observed difference was positive in all [12 organism–aspect groups](benchmarks/cafa5/species.csv).
+Fmax also increased in all three pooled comparisons. Only the BP interval
+excluded zero after correction for the three primary comparisons.
 
-![Paired Fmax differences between ProtLoom and local 10-NN. The 95% interval crosses zero for each aspect.](benchmarks/cafa5/effects.svg)
+![Fmax differences between ProtLoom and local 10-NN with paired 98.33% bootstrap intervals. Only the BP interval excludes zero.](benchmarks/cafa5/effects.svg)
 
-**Contribution of each component.** Adding the neighbor votes to TabICLv2
-increased BP MAP from 0.129 to 0.159, while MF MAP fell from 0.158 to 0.143.
-The component row uses the same inference calls. It isolates the effect of
-the averaging step.
+**Contribution of the two components.** The TabICLv2 scores alone came
+close to the final ranking in MF and BP. Adding the neighbor votes had its
+largest effect in CC, where MAP rose from 0.267 to 0.291. This comparison
+isolates the final averaging step. The tabular features already encode
+sequence similarity.
 
-**External comparison.** ProtLoom outscored the published BLAST predictions
-on BP Fmax by 0.075 (paired 95% interval 0.026 to 0.136). The non-experimental
-baseline had the highest CC Fmax but covered only 38 of 64 targets.
-External methods had different reference data. These contrasts are exploratory.
+**Published baselines.** ProtLoom had the highest observed MAP in this
+comparison. The CAFA5 non-experimental baseline had the highest MF and CC
+Fmax and covered about 74% of targets in each. The published methods used
+different sources of prior knowledge.
 
-**Computational cost.** Median local inference time per target and aspect
-was 18.9–28.4 seconds for ProtLoom and 7–11 milliseconds for 10-NN on CPU
-with precomputed embeddings. The results leave the additional cost difficult
-to justify for bulk ranking on this cohort.
+**Cost.** With precomputed embeddings, median CPU time per protein and
+aspect ranged from 17.6 to 33.1 seconds for ProtLoom and 28 to 55 milliseconds
+for local 10-NN. This cost matters for large screens.
 
-The study uses the CAFA5 ontology, terms of interest, known-term exclusions
-and information accretion weights. The [full report](benchmarks/cafa5)
-includes weighted Fmax, minimum semantic distance (Smin), coverage,
-per-protein results, paired uncertainty estimates and reproduction commands.
+**Scope.** We excluded earlier targets and identical sequences. The
+evaluation reuses the CAFA5 archive and reconstructs past knowledge from
+later releases. Related proteins can occur across the split. Generalization
+to new families, future releases and proteins without prior annotations
+remains untested.
 
-**Scope.** This is a retrospective evaluation of partial knowledge in one
-organism. The reference uses later sequence and annotation releases filtered
-against historical knowledge. The results do not establish performance on a
-blind CAFA round or on proteins without prior annotations.
+The [full report](benchmarks/cafa5) gives results by organism, uncertainty
+estimates, information-weighted metrics, coverage and reproduction commands.
+A separate [encoder comparison](benchmarks/cafa5#sequence-encoder-check)
+examines ProtT5 and EmbeddingGemma 2 on the same 652 sequences.
 
 ## Use ProtLoom
 

@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 214" role="img">
-<title>ProtLoom minus 10-NN with paired 95% bootstrap intervals</title>
+<title>ProtLoom minus 10-NN with paired 98.33% bootstrap intervals</title>
 <rect width="840" height="214" rx="10" fill="#f6f9fc"/>
 <g font-family="Arial,sans-serif" font-size="16" fill="#14324b">
 <text x="22" y="30" font-weight="bold">Aspect / metric</text>
 <text x="180" y="30">Favors 10-NN</text>
 <text x="540" y="30" text-anchor="end">Favors ProtLoom</text>
-<text x="590" y="30" font-weight="bold">Difference (95% CI)</text>
+<text x="590" y="30" font-weight="bold">Difference (98.33% CI)</text>
 <path d="M20 43H820" stroke="#b1bcc8"/>
 <path d="M180.0 49V176" stroke="#dce4ec"/>
 <text x="180.0" y="198" text-anchor="middle">-0.1</text>
@@ -14,15 +14,15 @@
 <path d="M540.0 49V176" stroke="#dce4ec"/>
 <text x="540.0" y="198" text-anchor="middle">0.1</text>
 <text x="22" y="75">MF  Fmax</text>
-<path d="M314.48 70H515.05" stroke="#00756e" stroke-width="3"/>
-<circle cx="416.81" cy="70" r="6" fill="#00756e"/>
-<text x="590" y="75">+0.0316 [-0.0253, +0.0861]</text>
+<path d="M331.96 70H436.12" stroke="#00756e" stroke-width="3"/>
+<circle cx="381.42" cy="70" r="6" fill="#00756e"/>
+<text x="590" y="75">+0.0119 [-0.0156, +0.0423]</text>
 <text x="22" y="117">BP  Fmax</text>
-<path d="M283.72 112H444.6" stroke="#00756e" stroke-width="3"/>
-<circle cx="349.2" cy="112" r="6" fill="#00756e"/>
-<text x="590" y="117">-0.0060 [-0.0424, +0.0470]</text>
+<path d="M381.06 112H467.73" stroke="#00756e" stroke-width="3"/>
+<circle cx="425.03" cy="112" r="6" fill="#00756e"/>
+<text x="590" y="117">+0.0361 [+0.0117, +0.0599]</text>
 <text x="22" y="159">CC  Fmax</text>
-<path d="M274.48 154H405.74" stroke="#00756e" stroke-width="3"/>
-<circle cx="327.53" cy="154" r="6" fill="#00756e"/>
-<text x="590" y="159">-0.0180 [-0.0475, +0.0254]</text>
+<path d="M354.89 154H480.47" stroke="#00756e" stroke-width="3"/>
+<circle cx="423.83" cy="154" r="6" fill="#00756e"/>
+<text x="590" y="159">+0.0355 [-0.0028, +0.0669]</text>
 </g></svg>

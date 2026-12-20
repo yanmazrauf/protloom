@@ -1,20 +1,47 @@
 {
-  "exclusions_sha256": "f0c2538b7269ee49fa27029ca866f58f6be21edff1e23d57568032fd4280e438",
-  "snapshot_sha256": "83385d4a36cbab82ad374a7bc2a23dfc6bb20a1eeec267199e21cd304fb80d6b",
+  "per_taxon": 64,
+  "taxa": {
+    "9606": "human",
+    "10090": "mouse",
+    "10116": "rat",
+    "559292": "yeast"
+  },
+  "draws": 5000,
+  "exclusions_sha256": "e4ed97ea956ec3176d202ed43ae9fc441dfa0dceed087b029aea70c60267317d",
+  "snapshot_sha256": "0d49cd6e06fdd1f1c341413330a6f73e5e75f7cf09853947994de12c7365bb6b",
   "estimators": 8,
   "inputs_sha256": {
     "full_evaluation.tar.gz": "b3ef78a05ea724232e5c03cfab57d7db33518e646c4ae464d386a7699d317394",
     "proteins.fasta.gz": "ee99d69f61547d4730fb5e3f71fa574447fbf51f7e841704a3b0f18b98321ac5",
-    "yeast.gaf.gz": "16ee8094afad45106ac16a3a0c9564c9bef0000ab25286088e2dea397f43c3db",
+    "human-after.gaf.gz": "f89605b89a8692e9d5afd20cd12323f646666636ab3e72b314e253fce552f5fe",
+    "mouse-after.gaf.gz": "38f2e661b7e78ba5c554b16b407b0cf0f61a9b61dc3d1d28c8f7fae301f2ca6a",
+    "rat-after.gaf.gz": "5328e95aa7c541a7ec91e45f6fa9e80c678005e1b4f5dd22b86ee8072bfa9fe2",
+    "yeast-after.gaf.gz": "16ee8094afad45106ac16a3a0c9564c9bef0000ab25286088e2dea397f43c3db",
     "per-protein.h5": "626b118c1e1f07b6d841ff782ada6b30f869caaf390ae19459b918b93e57f03b",
     "go-basic.obo": "0c0062efbb1b199a6a54e62c0c48ff0038d39173aecc7edfab66a20090d5ec2d"
   },
   "eligible": {
-    "MF": 678,
-    "BP": 1447,
-    "CC": 365
+    "MF": {
+      "human": 2681,
+      "mouse": 1046,
+      "rat": 471,
+      "yeast": 605
+    },
+    "BP": {
+      "human": 3609,
+      "mouse": 2727,
+      "rat": 971,
+      "yeast": 1355
+    },
+    "CC": {
+      "human": 1869,
+      "mouse": 876,
+      "rat": 325,
+      "yeast": 301
+    }
   },
-  "source_sha256": "d61d38cd1bee729e08fbb360dc9db047fb4f265342df58fc22fab9a2324236ce",
+  "code_commit": "3d912fe54150bd7466d4133d108b5fb2c22b2b93",
+  "source_sha256": "6e09ac5ce78c6818bd00f542d43b9bc342f28d450d7e12c0eb0621428f25e731",
   "model": "TabICLClassifier:tabicl-classifier-v2-20260212.ckpt@sha256:bdc7dbd5e4ff",
   "versions": {
     "cafaeval": "1.2.1",
@@ -30,29 +57,29 @@
   },
   "method_fingerprint": "919ab79619d1e3d8",
   "files_sha256": {
-    "data/cafa5/holdout/MF/targets.tsv": "a44b3c520a1fac57b4aed470c5aef84b78265eacf5a805969264b8bef8efb2cf",
-    "data/cafa5/holdout/MF/known.tsv": "432d6749e5eeff3c32b8f7d78874843905718fc75a586c9fe3266a2dd6238a68",
-    "data/cafa5/holdout/MF/ground_truth.tsv": "e318c53d8cc3c8901a6ae9154ff13e36d6fcca6d8046229e99a3624aec0b0b3d",
-    "results/holdout/MF/predictions/adaptive.tsv": "2b84d5bd516ec07e61b41c4974bcf944bfe94b18887127a4cf145e0a41c18858",
-    "results/holdout/MF/predictions/frequency.tsv": "4fbce07256d45f61fadce91b6cc082d1a3f37b6df843037c793c55261c0642e3",
-    "results/holdout/MF/predictions/knn.tsv": "22b0485179ca0c283be20f5da93875d7eaa0222806406af5c17cf48890599b86",
-    "results/holdout/MF/predictions/tabicl.tsv": "bcccb481af9fef48966570d70ee2bb57ae521c9691b2bb6a744b6880c5182e4d",
-    "data/cafa5/holdout/BP/targets.tsv": "c873e34c3c9f96add3db210c0ab94b1896c865a045c46e438fde3bd43075c3b0",
-    "data/cafa5/holdout/BP/known.tsv": "1700016fde25a112b53b333a513fde85f7e46afad639dc655140534f53e12a7d",
-    "data/cafa5/holdout/BP/ground_truth.tsv": "dcf20e4275e0d968a7536415c3188551bbcd001a8231326667c56b32445b91f0",
-    "results/holdout/BP/predictions/adaptive.tsv": "7c3b7229002ed6e23b2d8c35bbd2e0ff7d0b5f2916d4af8ccdeb61d338f42de6",
-    "results/holdout/BP/predictions/frequency.tsv": "bf6e64bda828bd8d86e6293a6b005266210fb4b5152a04fa97bda22f0237df22",
-    "results/holdout/BP/predictions/knn.tsv": "6f8055ac3ae06d98cce28ccf58ebe4c9ee9fb1540e3795478a855120f5befb65",
-    "results/holdout/BP/predictions/tabicl.tsv": "3dec798e611ca62834615d65464f55d3b1c95ef7bb7d9096e34885ac33e9b75e",
-    "data/cafa5/holdout/CC/targets.tsv": "ac5b15b76e30a5044e7528f2229d17b8b8caabf28102713d4b6b915e47de4588",
-    "data/cafa5/holdout/CC/known.tsv": "f9f30ebe344f81c12065b81e13ad8eb81bd864f424250831288f35cd50879e5c",
-    "data/cafa5/holdout/CC/ground_truth.tsv": "6d2b9a0709ae659c31493915e355e80a830a35f68c0d821696a1918d2adfbdfb",
-    "results/holdout/CC/predictions/adaptive.tsv": "116a45ff88a5e564609974ceac70ee7743f268b946f6e40341e4b15b3888698c",
-    "results/holdout/CC/predictions/frequency.tsv": "edab8ad8cc3e7ef4d0fbb8c82212d7543adb74e9dcc6abf1ae9f2276691cd91a",
-    "results/holdout/CC/predictions/knn.tsv": "345ae2ec23f618a6bcda2f10175192b879901fa4b3e5792641cbcf5f7f22f84b",
-    "results/holdout/CC/predictions/tabicl.tsv": "455899f5ff9a177b26a614da1cbb675fa0045740a1f7c55ab9b10427db8668f6",
-    "results/holdout/external/all_evidence.tsv": "a884cb2043cebae4e4bf3e05fafc9ee9592b4813a243eb099b691a09f69e905d",
-    "results/holdout/external/blast.tsv": "92cbfe2d8853ccf53651780fed73cbcd83d6284de352e221c1f43d48e8a54293",
-    "results/holdout/external/prott5_5.tsv": "9f285ccac48d5fd961850d9d03a120c8daaf994e44b7230afc1ca439a10940be"
+    "data/cafa5/multispecies/MF/targets.tsv": "98b635eabc4c58bebdaec4f9e6d8829c2e6796125b576eb4f9ac9b66e32371dc",
+    "data/cafa5/multispecies/MF/known.tsv": "7b4c045cb251b264686537715f5ea02a714fdfdf3f70a4c0465e5e7af8d436c7",
+    "data/cafa5/multispecies/MF/ground_truth.tsv": "838643273ade7ee10d812616dae6ff08a3946d17658c94081b4bc5be960eebe0",
+    "results/cafa5-multispecies/MF/predictions/adaptive.tsv": "431c56d0abc28db9a9bce88175c3ebdae4b48cd858489f7caa12ec3497f202a9",
+    "results/cafa5-multispecies/MF/predictions/frequency.tsv": "19e09eb37cc338b5d62a8bd839053be4655c01f7ad74a6a7718a2128516f2240",
+    "results/cafa5-multispecies/MF/predictions/knn.tsv": "bd25c57b6977e739d305225b925a2765eeac1ec679288f2875f6bed3f4907fd7",
+    "results/cafa5-multispecies/MF/predictions/tabicl.tsv": "ff12bfd93a32d447d111337165e9a71fe13c5dcd8fe58ef4f285e301f08871c3",
+    "data/cafa5/multispecies/BP/targets.tsv": "e85e2cde3cc96ffeefc3ed5aa946f999d84a8cb9620b39b65b810d1a44d4bcc1",
+    "data/cafa5/multispecies/BP/known.tsv": "0d326d70b9bf4144a1da9dd82aade8ecb2221a1c7fffe244fe80cc12cdbaff89",
+    "data/cafa5/multispecies/BP/ground_truth.tsv": "e549e7ea8c043f61b3506d8775eddaaa32ea4f6ca8848de3e511057e8c99cde4",
+    "results/cafa5-multispecies/BP/predictions/adaptive.tsv": "47c02480e7741f97f5a7bc28d28064a58a2f4d3e63d7644cf437fa267858b4db",
+    "results/cafa5-multispecies/BP/predictions/frequency.tsv": "ab60744b647f31b66b9f8c6e831d0a2726295801fa1fab434890e5d2f942b5a2",
+    "results/cafa5-multispecies/BP/predictions/knn.tsv": "dcf7754302d3fd830c15adaf7920525159910ea04953712ecba94708e73d0591",
+    "results/cafa5-multispecies/BP/predictions/tabicl.tsv": "dea4c2f371a715df7b0ac3296410dc040743a691d06e40b23305d426a24dead7",
+    "data/cafa5/multispecies/CC/targets.tsv": "fa1d97bc4797b51cdf82a77f81739512472a4e281b1599e6269e4f399150e18f",
+    "data/cafa5/multispecies/CC/known.tsv": "fc2b5e515cc3b5e338784bf22b876b6016cd1772b52cdfc540d25d1501effaca",
+    "data/cafa5/multispecies/CC/ground_truth.tsv": "8443976e3ac23d2f363b2c10834a4c949969b8104d801317cfa1a47f32d2af38",
+    "results/cafa5-multispecies/CC/predictions/adaptive.tsv": "08acb349cde3d3e0739ac3cdf46dfec5b59ceef1dab391ed2feff52cc090ef1f",
+    "results/cafa5-multispecies/CC/predictions/frequency.tsv": "b37da10e113d71ee0eb7cb9d5ea7499d7732f63199e767b58df45487a1a63c34",
+    "results/cafa5-multispecies/CC/predictions/knn.tsv": "1df5ba28d1e7a47279150c3a377e2e6212111f7809b21c0cf5329461643839e5",
+    "results/cafa5-multispecies/CC/predictions/tabicl.tsv": "300719e447571d9e53993b422d97b023f5b2fda706eb58bf794758f77153633b",
+    "results/cafa5-multispecies/external/all_evidence.tsv": "31e6bd93c3d98d6e08f77ba14d324ef03290f42ce45bcb75c066278355b1939a",
+    "results/cafa5-multispecies/external/blast.tsv": "b9b4f6877464b2fb2e9131d2167ad4d789aacdf0917b50168eb4f2547c410156",
+    "results/cafa5-multispecies/external/prott5_5.tsv": "99095b44ae75a8c7c62a8f89ce35596a31940141f2212ee9c721ee79e2109549"
   }
 }

@@ -3,7 +3,7 @@
 import numpy as np
 
 
-def effect_plot(path, rows, baseline, method):
+def effect_plot(path, rows, baseline, method, confidence="95%"):
     height = 88 + 42 * len(rows)
     bound = max(0.05, np.ceil(max(abs(v) for row in rows for v in row[2:]) * 20) / 20)
 
@@ -12,13 +12,13 @@ def effect_plot(path, rows, baseline, method):
 
     chart = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 {height}" role="img">',
-        f"<title>{method} minus {baseline} with paired 95% bootstrap intervals</title>",
+        f"<title>{method} minus {baseline} with paired {confidence} bootstrap intervals</title>",
         f'<rect width="840" height="{height}" rx="10" fill="#f6f9fc"/>',
         '<g font-family="Arial,sans-serif" font-size="16" fill="#14324b">',
         '<text x="22" y="30" font-weight="bold">Aspect / metric</text>',
         f'<text x="180" y="30">Favors {baseline}</text>',
         f'<text x="540" y="30" text-anchor="end">Favors {method}</text>',
-        '<text x="590" y="30" font-weight="bold">Difference (95% CI)</text>',
+        f'<text x="590" y="30" font-weight="bold">Difference ({confidence} CI)</text>',
         '<path d="M20 43H820" stroke="#b1bcc8"/>',
     ]
     for value in [-bound, 0, bound]:

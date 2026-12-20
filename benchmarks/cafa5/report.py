@@ -9,15 +9,27 @@ import numpy as np
 from cafaeval.parser import gt_exclude_parser, gt_parser, obo_parser, pred_parser, update_toi
 
 from benchmarks.cafa5.score import EXTERNAL
-from benchmarks.metrics import average_precision, curves, fmax, interval, resample_weights
+from benchmarks.metrics import DRAWS, average_precision, curves, fmax, interval
 from benchmarks.plot import effect_plot
 from protloom.config import MethodConfig
 from protloom.data.snapshots import sha256_file
 from protloom.ontology import Aspect
-from research.cafa5 import COHORT, EXCLUDED, OUTPUT, ROOT, SIZE, SNAPSHOT, config
+from research.cafa5 import COHORT, EXCLUDED, OUTPUT, PER_TAXON, ROOT, SIZE, SNAPSHOT, TAXA, config
 from research.evaluation import read_candidates
 
 DEST = Path(__file__).parent
+
+
+def stratified_draws(taxa, draws=DRAWS):
+    """Resample distinct sequences within species. Every method shares the draws."""
+    rng = np.random.default_rng(0)
+    weights = np.zeros((draws, len(taxa)), dtype=int)
+    for taxon in TAXA:
+        mask = taxa == taxon
+        if mask.sum() != PER_TAXON:
+            raise ValueError(f"Unexpected sample size for taxon {taxon}")
+        weights[:, mask] = rng.multinomial(PER_TAXON, np.full(PER_TAXON, 1 / PER_TAXON), size=draws)
+    return weights
 
 
 def summarize(aspect, graphs):
@@ -61,9 +73,11 @@ def summarize(aspect, graphs):
     print(aspect.value, "retrieved", found, "of", truth.sum(), flush=True)
 
     with duckdb.connect(str(cfg.snapshot / "biology.duckdb"), read_only=True) as db:
-        hashes = dict(
-            db.execute("SELECT canonical_accession, sequence_sha256 FROM proteins").fetchall()
-        )
+        records = db.execute(
+            "SELECT canonical_accession, sequence_sha256, organism_id FROM proteins"
+        ).fetchall()
+        hashes = {p: h for p, h, _ in records}
+        organisms = {p: t for p, _, t in records}
         observed = set(
             db.execute(
                 "SELECT canonical_accession,go_id FROM annotations JOIN proteins USING(protein_id)"
@@ -73,8 +87,12 @@ def summarize(aspect, graphs):
         raise ValueError("Target annotation found in reference")
     ids = sorted(gt[ns].ids, key=gt[ns].ids.get)
     clusters = [hashes[p] for p in ids]
-    weights = resample_weights(clusters)
-    rows, differences, target_rows = [], [], []
+    previous = {hashes[p] for p in EXCLUDED.read_text().split() if p in hashes}
+    if len(set(clusters)) != SIZE or set(clusters) & previous:
+        raise ValueError("Repeated or previously tested sequence")
+    taxa = np.array([organisms[p] for p in ids])
+    weights = stratified_draws(taxa)
+    rows, differences, target_rows, species = [], [], [], []
     boot, estimates = {}, {}
     for group, methods in [("internal", [*cfg.methods, "tabicl"]), ("external", EXTERNAL.values())]:
         with (run / group / "evaluation_all.tsv").open() as handle:
@@ -95,12 +113,27 @@ def summarize(aspect, graphs):
             boot_f = np.concatenate([fmax(values, w) for w in np.split(weights, 20)])
             boot[method] = (boot_f, weights @ ap / weights.sum(1))
             estimates[method] = (point, ap.mean())
+            for taxon, name in TAXA.items():
+                mask = taxa == taxon
+                species.append(
+                    [
+                        aspect.value,
+                        name,
+                        "protloom" if method == "adaptive" else method,
+                        int(mask.sum()),
+                        int(truth[mask].sum()),
+                        round(fmax(values, mask[None, :].astype(float))[0], 5),
+                        round(ap[mask].mean(), 5),
+                        round(values[2, mask, 0].mean(), 5),
+                    ]
+                )
             entries = [e for e in progress if e["method"] == method]
-            timing = ["", ""]
+            timing = ["", "", ""]
             for i, protein in enumerate(ids):
                 target_rows.append(
                     [
                         aspect.value,
+                        TAXA[organisms[protein]],
                         protein,
                         "protloom" if method == "adaptive" else method,
                         int(truth[i].sum()),
@@ -114,7 +147,9 @@ def summarize(aspect, graphs):
                     raise ValueError(f"Incomplete run for {method}")
                 if any(e["status"] not in {"ok", "no_predictions"} for e in entries):
                     raise ValueError(f"Unexpected failure for {method}")
-                timing = np.round(np.percentile([e["seconds"] for e in entries], [50, 95]), 4)
+                # The host suspended during one CC prediction. Keep its biological scores.
+                elapsed = [e["seconds"] for e in entries if e["seconds"] < 3600]
+                timing = [len(elapsed), *np.round(np.percentile(elapsed, [50, 95]), 4)]
             rows.append(
                 [
                     aspect.value,
@@ -144,7 +179,7 @@ def summarize(aspect, graphs):
             differences.append(
                 [aspect.value, other, metric, round(delta, 5), *interval(samples), *adjusted]
             )
-    return rows, differences, target_rows
+    return rows, differences, target_rows, species
 
 
 def main():
@@ -153,21 +188,24 @@ def main():
     results = [summarize(a, graphs) for a in Aspect]
     effects = [
         (f"{aspect}  Fmax", delta, low, high)
-        for _, contrasts, _ in results
-        for aspect, other, metric, delta, low, high, *_ in contrasts
+        for _, contrasts, _, _ in results
+        for aspect, other, metric, delta, _, _, low, high in contrasts
         if other == "knn" and metric == "Fmax"
     ]
-    effect_plot(DEST / "effects.svg", effects, "10-NN", "ProtLoom")
+    effect_plot(DEST / "effects.svg", effects, "10-NN", "ProtLoom", "98.33%")
     snapshot = json.loads((SNAPSHOT / "manifest.json").read_text())
     runs = {a.value: json.loads((config(a).output / "run.json").read_text()) for a in Aspect}
     provenance = {
+        "per_taxon": PER_TAXON,
+        "taxa": TAXA,
+        "draws": DRAWS,
         "exclusions_sha256": sha256_file(EXCLUDED),
         "snapshot_sha256": sha256_file(SNAPSHOT / "manifest.json"),
         "estimators": MethodConfig().model.n_estimators,
         "inputs_sha256": {r["name"]: r["sha256"] for r in snapshot["sources"]},
         "eligible": json.loads((COHORT / "eligible.json").read_text()),
     }
-    for field in ["source_sha256", "model", "versions", "method_fingerprint"]:
+    for field in ["code_commit", "source_sha256", "model", "versions", "method_fingerprint"]:
         if any(run[field] != runs["BP"][field] for run in runs.values()):
             raise ValueError(f"Mixed runs for {field}")
         provenance[field] = runs["BP"][field]
@@ -190,7 +228,7 @@ def main():
             "scores",
             "aspect method n sequences positives hits fmax low high "
             "weighted_fmax weighted_smin "
-            "unit_smin coverage map median_s p95_s",
+            "unit_smin coverage map timed_n median_s p95_s",
         ),
         (
             1,
@@ -198,7 +236,8 @@ def main():
             "aspect comparator metric protloom_minus_comparator low high "
             "adjusted_low adjusted_high",
         ),
-        (2, "targets", "aspect accession method positives scored hits average_precision"),
+        (2, "targets", "aspect organism accession method positives scored hits average_precision"),
+        (3, "species", "aspect organism method targets positives fmax map coverage"),
     ]:
         with (DEST / f"{name}.csv").open("w", newline="") as handle:
             writer = csv.writer(handle, lineterminator="\n")
