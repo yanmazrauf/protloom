@@ -18,6 +18,14 @@ retrieval on a smaller reference set and has no role in model selection.
 
 The split separates target proteins. The CAFA5 release is shared with the
 [earlier yeast study](https://github.com/yanmazrauf/protloom/tree/8472d866d59cfcf416d489fee48d2fa768a10aee/benchmarks/cafa5).
+
+The [temporal validation](../benchmarks/validation) uses 193 other proteins
+from ten species, archived annotations and a common reference filtered by
+sequence similarity and Pfam family. It includes a supervised ProtT5 MLP
+and a published ProteInfer network. We resample related targets together.
+See [reproduction](../benchmarks/validation#reproduction) for data versions
+and the separate TensorFlow environment.
+
 The studies use [shared metrics](../benchmarks/metrics.py). Raw downloads,
 snapshots and model weights stay outside Git.
 
@@ -36,7 +44,10 @@ uv run pytest
 The [metric tests](../tests/test_benchmark_metrics.py) cover missed positives,
 ties, threshold selection and resampling. The [temporal tests](../tests/test_temporal.py)
 check the split dates and production settings. The [CAFA5 tests](../tests/test_cafa5.py)
-check target exclusion, method identity and the published scores. Synthetic fixtures test software behavior only.
+check target exclusion, method identity and the published scores. The
+[validation tests](../tests/test_validation.py) cover family exclusions,
+linked resampling groups and agreement with the protein-level results.
+Synthetic fixtures test software behavior only.
 
 For the [real model tests](../tests/test_model.py), install the
 [pinned checkpoint](runbook.md#local-prediction-setup) and run
