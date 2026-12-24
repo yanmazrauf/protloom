@@ -79,31 +79,28 @@ def build_pools(
     # function pool: per-candidate positives (beyond nearest neighbors) and controlled
     # unlabeled proteins studied in the same aspect
     csc = snap.labels.propagated_csc
-    near = set(nbr.tolist())
-    studied = np.flatnonzero(annotated)
+    near = np.zeros(len(annotated), dtype=bool)
+    near[nbr] = True
+    studied = annotated.copy()
+    studied[state.excluded] = False
     for col in cand_cols:
-        members = [
-            int(r)
-            for r in csc.indices[csc.indptr[col] : csc.indptr[col + 1]]
-            if not state.is_excluded(int(r))
-        ]
-        members.sort(key=lambda r: (r in near, _unit_hash(seed, "pos", col, r)))
-        pos = members[: cfg.function_pool_positives]
-        member_set = set(members)
-        unl: list[int] = []
-        if cfg.function_pool_unlabeled and studied.size:
-            order = sorted(
-                range(min(len(studied), 4 * cfg.function_pool_unlabeled + len(member_set))),
-                key=lambda i: _unit_hash(seed, "unl", col, i),
-            )
-            start = int(_unit_hash(seed, "offset", col) * len(studied))
-            for i in order:
-                r = int(studied[(start + i) % len(studied)])
-                if r not in member_set and not state.is_excluded(r):
-                    unl.append(r)
-                if len(unl) >= cfg.function_pool_unlabeled:
-                    break
-        prot = np.asarray(pos + unl, dtype=np.int64)
+        members = csc.indices[csc.indptr[col] : csc.indptr[col + 1]]
+        members = members[studied[members]]
+        # Sample without sorting all positives and controls for every term.
+        rng = np.random.default_rng([seed, int(col)])
+        far = members[~near[members]]
+        n = min(len(far), cfg.function_pool_positives)
+        pos = rng.choice(far, n, replace=False)
+        if n < cfg.function_pool_positives:
+            close = members[near[members]]
+            count = min(len(close), cfg.function_pool_positives - n)
+            pos = np.concatenate((pos, rng.choice(close, count, replace=False)))
+        studied[members] = False
+        controls = np.flatnonzero(studied)
+        studied[members] = True
+        count = min(len(controls), cfg.function_pool_unlabeled)
+        unl = rng.choice(controls, count, replace=False)
+        prot = np.concatenate((pos, unl)).astype(np.int64)
         if prot.size:
             parts.append((prot, np.full(len(prot), col, dtype=np.int64), Pool.FUNCTION))
 

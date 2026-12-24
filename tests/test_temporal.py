@@ -57,5 +57,6 @@ def test_benchmark_uses_the_production_ensemble():
         run = temporal.config(aspect)
         assert run.methods == list(NAMES)
         assert MethodConfig.model_validate(run.method) == method
-    assert method.model.n_estimators == 8
+    assert method.model.n_estimators == 2
+    assert method.context.budget == 256
     assert method.context.policy == "adaptive"

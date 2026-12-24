@@ -17,7 +17,7 @@ import json
 import re
 import shutil
 import threading
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property
@@ -353,6 +353,23 @@ class Snapshot:
     @property
     def term_ic(self) -> np.ndarray:
         return self._term_statistics[2]
+
+    @cached_property
+    def compatible_counts(self) -> np.ndarray:
+        """Positive support after taxonomic exclusions, before query-specific removal."""
+        matrix = self.labels.propagated_csc
+        counts = np.zeros(len(self.term_ids), dtype=np.int64)
+        taxa = self.row_taxa
+        for col in np.flatnonzero(self.term_count):
+            term = str(self.term_ids[col])
+            rows = matrix.indices[matrix.indptr[col] : matrix.indptr[col + 1]]
+            groups = Counter(taxa[int(row)] for row in rows)
+            counts[col] = sum(
+                n
+                for taxon, n in groups.items()
+                if self.taxonomy.decide(self.ontology, term, taxon) != "incompatible"
+            )
+        return counts
 
     @cached_property
     def row_sequence_hash(self) -> np.ndarray:

@@ -83,16 +83,21 @@ def test_simulated_visible_hides_target_partition_and_recomputes_closure(snapsho
 
 
 def test_grouped_counts_match_individual_decisions(snapshot, method, monkeypatch):
-    state = make_state(snapshot, method)
+    from copy import copy
+
+    # Isolate the snapshot-level support cache from other fixture users.
+    snapshot = copy(snapshot)
+    snapshot.__dict__.pop("compatible_counts", None)
     monkeypatch.setattr(snapshot.taxonomy, "available", True)
     taxa = {r: r % 2 for r in snapshot.row_taxa}
     monkeypatch.setattr(snapshot, "row_taxa", taxa)
     excluded_taxon = 1
     monkeypatch.setattr(
-        state,
-        "taxon_decision",
-        lambda term, taxon: "incompatible" if taxon == excluded_taxon else "unknown",
+        type(snapshot.taxonomy),
+        "decide",
+        lambda self, graph, term, taxon: "incompatible" if taxon == excluded_taxon else "unknown",
     )
+    state = make_state(snapshot, method)
     cols = np.arange(len(snapshot.term_ids))
     matrix = snapshot.labels.propagated_csc
     expected = [
@@ -536,21 +541,77 @@ def test_joint_ranking_uses_the_union_and_filters_known_terms(snapshot, method):
     aspect = Aspect.MF
     engine = Engine(snapshot, method, ridge_scorer)
     prepared = engine.prepare_aspect(state, aspect, method.context.policy)
-    votes = state.neighbor_scores(aspect, 10)
+    sequence, annotation, matches = state.transfer(aspect)
+    assert sequence and annotation and not set(matches).intersection(state.excluded)
+    votes = sequence.keys() | annotation.keys()
     known = state.knowledge.closure[aspect]
-    candidates = [c for c in prepared.candidates if c.go_id not in votes]
-    assert candidates and votes.keys() - known
-    # Use one unvoted term so neighbor-only terms must enter after retrieval.
-    idx = prepared.candidates.index(candidates[0])
+    candidate = prepared.candidates[0]
     inputs = prepared.query_inputs
-    inputs.proto_cos = inputs.proto_cos[[idx]]
-    inputs.proto_support = inputs.proto_support[[idx]]
-    predictions = rank_predictions(state, candidates[:1], np.array([0.8]), inputs, None)
+    predictions = rank_predictions(state, [candidate], np.array([0.8]), inputs, None)
     scores = {p.go_id: p for p in predictions}
-    assert set(scores) == (votes.keys() - known) | {candidates[0].go_id}
-    assert scores[candidates[0].go_id].score == 0.4
+    assert set(scores) == (votes - known) | {candidate.go_id}
+    assert scores[candidate.go_id].tabicl_score == 0.8
     for term, prediction in scores.items():
-        assert prediction.neighbor_score == pytest.approx(votes.get(term, 0), abs=1e-6)
+        assert prediction.neighbor_score == pytest.approx(sequence.get(term, 0), abs=1e-6)
+        assert prediction.annotation_score == pytest.approx(annotation.get(term, 0), abs=1e-6)
+        assert prediction.score == pytest.approx(
+            (prediction.tabicl_score + prediction.neighbor_score + prediction.annotation_score) / 3,
+            abs=1.1e-6,
+        )
+
+
+def test_absent_annotation_channel_does_not_dilute_scores(snapshot, method):
+    from protloom.engine.ranking import rank_predictions
+
+    state = make_state(snapshot, method)
+    engine = Engine(snapshot, method, ridge_scorer)
+    prepared = engine.prepare_aspect(state, Aspect.MF, method.context.policy)
+    predictions = rank_predictions(
+        state, prepared.candidates[:1], np.array([0.8]), prepared.query_inputs, None
+    )
+    assert predictions
+    for prediction in predictions:
+        assert prediction.annotation_score is None
+        assert prediction.neighbor_score is not None
         assert prediction.score == pytest.approx(
             (prediction.tabicl_score + prediction.neighbor_score) / 2, abs=1.1e-6
         )
+
+
+def test_transfer_ignores_missing_labels_and_excluded_sequences(snapshot, method):
+    state = make_state(snapshot, method)
+    assert state.excluded.size
+    for aspect in Aspect:
+        sequence, annotation, rows = state.transfer(aspect)
+        assert not annotation and not rows.size
+        assert sequence
+        assert all(0 < v <= 1 for v in sequence.values())
+        assert not ROOTS.intersection(sequence)
+    state = make_state(snapshot, method, known=known_terms(snapshot, ROW))
+    assert np.all(state.annotation_similarity[state.excluded] == 0)
+    assert np.all((state.annotation_similarity >= 0) & (state.annotation_similarity <= 1))
+    for aspect in Aspect:
+        _, _, rows = state.transfer(aspect)
+        assert snapshot.aspect_annotated[aspect][rows].all()
+        assert len(rows) <= method.candidates.neighbors
+
+
+def test_annotation_transfer_uses_information_weighted_overlap(snapshot, method):
+    state = make_state(snapshot, method, known=known_terms(snapshot, ROW))
+    known = state.knowledge.terms()
+    assert known
+    row = int(state.annotation_similarity.argmax())
+    direct = state.direct_terms(row)
+    observed = snapshot.ontology.closure(direct) - ROOTS
+
+    def mass(terms):
+        total = 0.0
+        for term in terms:
+            count = state.term_counts(np.array([snapshot.term_col[term]]))[0]
+            n = state.annotated_total(snapshot.ontology.aspect(term))
+            total += np.log2((n + 1) / (count + 1))
+        return total
+
+    assert state.annotation_similarity[row] == pytest.approx(
+        mass(known & observed) / mass(known | observed)
+    )

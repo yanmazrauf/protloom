@@ -1,7 +1,6 @@
 import csv
 import json
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,7 +18,8 @@ HERE = EXCLUDED.parent
 def test_holdout_excludes_prior_targets_and_uses_production_settings():
     excluded = set(EXCLUDED.read_text().split())
     manifest = json.loads((HERE / "manifest.json").read_text())
-    assert manifest["method_fingerprint"] == MethodConfig().fingerprint()
+    assert manifest["method_fingerprint"] == "919ab79619d1e3d8"
+    assert manifest["estimators"] == 8
     with (HERE / "targets.csv").open() as handle:
         rows = list(csv.DictReader(handle))
     for aspect in Aspect:
@@ -35,7 +35,7 @@ def test_holdout_excludes_prior_targets_and_uses_production_settings():
 
 
 def test_readme_reports_the_published_scores():
-    readme = Path("README.md").read_text(encoding="utf-8")
+    readme = (HERE / "README.md").read_text(encoding="utf-8")
     with (HERE / "scores.csv").open() as handle:
         rows = list(csv.DictReader(handle))
     for method in {row["method"] for row in rows}:

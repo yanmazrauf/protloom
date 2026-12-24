@@ -22,7 +22,7 @@ policy = "adaptive"            # adaptive | function_conditioned | fixed | neare
 objective = "legacy"           # coverage, mmr, adaptive_redundancy, fixed_coverage in research
 lambda_max = 0.25
 mu_max = 0.25
-budget = 512                   # context rows per aspect
+budget = 256                   # context rows per aspect
 negative_ratio = 1.0           # provisional negatives per positive
 per_protein_cap = 16
 min_rows_per_class = 8
@@ -41,8 +41,8 @@ neighbor_feature_k = 32
 [model]
 checkpoint = "tabicl-classifier-v2-20260212.ckpt"
 checkpoint_sha256 = "bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0"
-n_estimators = 8
-batch_size = 8
+n_estimators = 2
+batch_size = 2
 
 [limits]
 max_sequence_length = 4000

@@ -18,7 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 FEATURE_VERSION = "pair-features-v2"
-TRANSFER_K = 10
+TRANSFER_TEMPERATURE = 0.04
 
 
 class _Frozen(BaseModel):
@@ -53,7 +53,7 @@ class ContextConfig(_Frozen):
     )
     lambda_max: float = Field(0.25, ge=0, le=1)
     mu_max: float = Field(0.25, ge=0, le=1)
-    budget: int = Field(512, ge=16, le=4096)
+    budget: int = Field(256, ge=16, le=4096)
     negative_ratio: float = Field(1.0, gt=0, le=10)
     per_protein_cap: int = Field(16, ge=1)
     min_rows_per_class: int = Field(8, ge=1)
@@ -75,8 +75,8 @@ class ModelConfig(_Frozen):
     checkpoint: str = "tabicl-classifier-v2-20260212.ckpt"
     #: LFS SHA-256 of the checkpoint in Hugging Face repo ``jingang/TabICL`` (110368038 B).
     checkpoint_sha256: str = "bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0"
-    n_estimators: int = Field(8, ge=1, le=32)
-    batch_size: int = Field(8, ge=1)
+    n_estimators: int = Field(2, ge=1, le=32)
+    batch_size: int = Field(2, ge=1)
 
 
 class StructureConfig(_Frozen):
@@ -138,7 +138,7 @@ class MethodConfig(_Frozen):
         payload = json.dumps(
             {
                 "features": FEATURE_VERSION,
-                "ranking": f"mean-tabicl-knn-{TRANSFER_K}",
+                "ranking": f"mean-tabicl-sequence-jaccard-{TRANSFER_TEMPERATURE}",
                 "settings": self.model_dump(mode="json"),
             },
             sort_keys=True,

@@ -243,6 +243,7 @@ class EvidenceSummary(_Contract):
 
 
 class SupportingNeighbor(_Contract):
+    source: Literal["sequence", "annotation"] = "sequence"
     accession: str
     similarity: float
     evidence_codes: list[str] = Field(default_factory=list)
@@ -269,6 +270,7 @@ class Prediction(_Contract):
     raw_score: float | None = Field(None, ge=0, le=1)
     tabicl_score: float | None = Field(None, ge=0, le=1)
     neighbor_score: float | None = Field(None, ge=0, le=1)
+    annotation_score: float | None = Field(None, ge=0, le=1)
     score_kind: Literal["model_score"] = "model_score"
     propagated: bool = False
     rank: int = Field(ge=1)

@@ -73,9 +73,13 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
             raise RuntimeError("Expected real TabICL predictions")
         for group in payload["predictions"]:
             for term in group["predictions"]:
-                mean = (term["tabicl_score"] + term["neighbor_score"]) / 2
+                parts = [
+                    term.get(k) for k in ("tabicl_score", "neighbor_score", "annotation_score")
+                ]
+                active = [v for v in parts if v is not None]
+                mean = sum(active) / len(active)
                 if abs(term["score"] - mean) > 1.1e-6:
-                    raise RuntimeError("Production score does not match its two components")
+                    raise RuntimeError("Production score does not match its components")
     access = "anonymous" if token is None else "authenticated"
     print(f"Verified {access} MCP access, UI and TabICL prediction on {snapshot}.")
     return {

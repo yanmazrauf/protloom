@@ -1,8 +1,11 @@
 # CAFA5 evaluation on held-out proteins
 
+This study evaluated an [earlier scoring rule](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/cafa5). Use that revision for reproduction. See the [current validation](../validation) for the deployed method.
+
+
 **Question.** Does ProtLoom recover more newly recorded functions than
 cosine-weighted ProtT5 10-NN when the reference proteins and known annotations
-are identical? We compare the production score with each of its components,
+are identical? We compare the original score with each of its components,
 term frequency and three published CAFA5 baselines.
 
 ## Results
@@ -56,6 +59,18 @@ without improving precision. For example, the frequency baseline reached
 1,039 CC pairs but had an Fmax of 0.167.
 
 ### Scoring components and published baselines
+
+Each cell reports Fmax / MAP.
+
+| Method | MF | BP | CC |
+| --- | ---: | ---: | ---: |
+| ProtLoom | 0.156 / 0.203 | 0.149 / 0.155 | 0.261 / 0.291 |
+| Local ProtT5 10-NN | 0.144 / 0.159 | 0.113 / 0.109 | 0.225 / 0.203 |
+| TabICLv2 component | 0.155 / 0.197 | 0.146 / 0.153 | 0.235 / 0.267 |
+| Term frequency | 0.085 / 0.102 | 0.119 / 0.119 | 0.167 / 0.169 |
+| CAFA5 BLAST | 0.148 / 0.138 | 0.076 / 0.056 | 0.223 / 0.179 |
+| CAFA5 ProtT5 5-NN | 0.155 / 0.102 | 0.089 / 0.044 | 0.227 / 0.149 |
+| CAFA5 non-experimental | 0.174 / 0.087 | 0.120 / 0.038 | 0.262 / 0.129 |
 
 The final averaging step increased MAP over the extracted TabICLv2 scores
 by 0.006 in MF, 0.002 in BP and 0.025 in CC. Only the CC difference had

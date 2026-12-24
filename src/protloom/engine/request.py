@@ -8,12 +8,12 @@ rows or contributors to prototypes, frequencies or co-occurrence.
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
-from protloom.config import MethodConfig
+from protloom.config import TRANSFER_TEMPERATURE, MethodConfig
 from protloom.data.prototypes import cosine_to_sums
 from protloom.data.snapshots import Snapshot
 from protloom.data.vectors import Neighbors
@@ -86,17 +86,56 @@ class RequestState:
         rows = self.query_neighbors.rows[0][:k]
         valid = rows >= 0
         weights = np.maximum(self.query_neighbors.similarities[0][:k][valid], 0.0)
+        return self._votes(aspect, rows[valid], weights)
+
+    def _votes(self, aspect: Aspect, rows: np.ndarray, weights: np.ndarray) -> dict[str, float]:
         if not weights.size or weights.sum() <= 0:
             return {}
         snap = self.snapshot
-        cols = self.aspect_cols(aspect)
-        labels = snap.labels.propagated[rows[valid]][:, cols]
-        votes = np.clip(np.asarray(labels.T @ weights).ravel() / weights.sum(), 0, 1)
+        scores = np.asarray(snap.labels.propagated[rows].T @ weights).ravel()
+        scores = np.clip(scores / weights.sum(), 0, 1)
         return {
-            str(snap.term_ids[cols[i]]): float(votes[i])
-            for i in np.flatnonzero(votes > 0)
-            if str(snap.term_ids[cols[i]]) not in ROOTS
+            str(snap.term_ids[i]): float(scores[i])
+            for i in np.flatnonzero(scores > 0)
+            if snap.term_aspect[i] == aspect and str(snap.term_ids[i]) not in ROOTS
         }
+
+    @cached_property
+    def annotation_similarity(self) -> np.ndarray:
+        """Information-weighted Jaccard overlap, with the query removed from counts."""
+        snap = self.snapshot
+        terms = [snap.term_col[t] for t in sorted(self.knowledge.terms()) if t in snap.term_col]
+        if not terms:
+            return np.zeros(len(snap.vectors))
+        ic = snap.term_ic
+        if self.excluded.size:
+            ic = ic.copy()
+            for aspect in Aspect:
+                cols = self.aspect_cols(aspect)
+                ic[cols] = np.log2(
+                    (self.annotated_total(aspect) + 1) / (self.term_counts(cols) + 1)
+                )
+        labels = snap.labels.propagated
+        shared = labels[:, terms] @ ic[terms]
+        shared[self.excluded] = 0
+        union = labels @ ic + ic[terms].sum() - shared
+        return np.clip(shared / np.maximum(union, 1e-12), 0, 1)
+
+    def transfer(self, aspect: Aspect) -> tuple[dict[str, float], dict[str, float], np.ndarray]:
+        """Vote independently by sequence and observed annotations in the requested aspect."""
+        annotated = self.snapshot.aspect_annotated[aspect]
+        rows = self.query_neighbors.rows[0]
+        sims = self.query_neighbors.similarities[0]
+        keep = (rows >= 0) & (sims > 0) & annotated[rows]
+        sequence = {}
+        if keep.any():
+            weights = np.exp((sims[keep] - sims[keep].max()) / TRANSFER_TEMPERATURE)
+            sequence = self._votes(aspect, rows[keep], weights)
+        similarity = self.annotation_similarity
+        matches = np.flatnonzero(annotated & (similarity > 0))
+        order = np.argsort(-similarity[matches], kind="stable")
+        matches = matches[order[: self.method.candidates.neighbors]]
+        return sequence, self._votes(aspect, matches, similarity[matches]), matches
 
     def is_excluded(self, row: int) -> bool:
         return row in self._excluded_set
@@ -160,18 +199,17 @@ class RequestState:
     def eligible_positive_counts(self, cols: np.ndarray) -> np.ndarray:
         if not self.snapshot.taxonomy.available:
             return self.term_counts(cols)
-        matrix = self.snapshot.labels.propagated_csc
-        taxa = self.snapshot.row_taxa
-        counts = np.zeros(len(cols), dtype=int)
-        for i, col in enumerate(cols):
-            term = str(self.snapshot.term_ids[col])
-            rows = matrix.indices[matrix.indptr[col] : matrix.indptr[col + 1]]
-            grouped = Counter(taxa[int(r)] for r in rows if not self.is_excluded(int(r)))
-            counts[i] = sum(
-                n
-                for taxon, n in grouped.items()
-                if self.taxon_decision(term, taxon) != "incompatible"
-            )
+        snap = self.snapshot
+        counts = snap.compatible_counts[cols].copy()
+        if self.excluded.size:
+            hits = snap.labels.propagated[self.excluded][:, cols].tocoo()
+            for row, j in zip(hits.row, hits.col, strict=True):
+                term = str(snap.term_ids[cols[j]])
+                if (
+                    self.taxon_decision(term, snap.row_taxa[int(self.excluded[row])])
+                    != "incompatible"
+                ):
+                    counts[j] -= 1
         return counts
 
     def annotated_total(self, aspect: Aspect, excluded: np.ndarray | None = None) -> int:

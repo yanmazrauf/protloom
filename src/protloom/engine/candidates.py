@@ -90,12 +90,15 @@ def generate_candidates(state: RequestState, aspect: Aspect) -> CandidatePool:
     allowed = np.asarray(
         [
             str(go_ids[c]) not in blocked_terms
-            and not (state.query_not & (snap.ontology.ancestors(str(go_ids[c])) | {str(go_ids[c])}))
+            and not (
+                state.query_not
+                and state.query_not & (snap.ontology.ancestors(str(go_ids[c])) | {str(go_ids[c])})
+            )
             for c in cols
         ],
         dtype=bool,
     )
-    eligible = cols[allowed]
+    eligible = cols[allowed & (state.term_counts(cols) > 0)]
     if snap.taxonomy.available and state.taxon_id is not None:
         eligible = eligible[
             np.array(

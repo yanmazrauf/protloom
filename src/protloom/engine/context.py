@@ -75,7 +75,8 @@ def relevance_components(
         ic = {t: float(snap.term_ic[snap.term_col[t]]) for t in query_terms if t in snap.term_col}
         overlaps: dict[frozenset[str], float] = {}
         for i, (row, col) in enumerate(zip(pool.rows, pool.cols, strict=True)):
-            terms = state.reference_visible(int(row), int(col), aspect, category).terms()
+            target = int(col) if pool.label[i] == Label.POSITIVE else None
+            terms = state.reference_visible(int(row), target, aspect, category).terms()
             if terms not in overlaps:
                 for t in terms - ic.keys():
                     if t in snap.term_col:
@@ -90,10 +91,8 @@ def relevance_components(
     rank_score = np.asarray([1.0 - (rank[int(c)] - 1) / n_cand for c in pool.cols])
     unique_cols, inverse = np.unique(pool.cols, return_inverse=True)
     sums, support, available = state.prototype_view(unique_cols)
-    if observed_only:
-        dots = (vectors.astype(np.float64) @ sums.T)[protein_index, inverse]
-    else:
-        dots = np.einsum("ij,ij->i", vectors[protein_index].astype(np.float64), sums[inverse])
+    # Reuse each protein vector across its terms instead of expanding two dense pair tables.
+    dots = (vectors.astype(np.float64) @ sums.T)[protein_index, inverse]
     norms2 = np.einsum("ij,ij->i", sums, sums)[inverse]
     own = (pool.label == Label.POSITIVE).astype(np.float64)  # remove the row's own vector
     loo_norm = np.sqrt(np.maximum(norms2 - 2 * own * dots + own, 1e-12))

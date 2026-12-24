@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
-ROOT = Path("data/validation")
-ARCHIVE = ROOT / "proteinfer.tar.gz"
+ROOT = Path("data/refresh")
+ARCHIVE = Path("data/validation/proteinfer.tar.gz")
 SHA256 = "84365b86394b388ea0448698957a1d27f96ee9f468ab8ed6d495edb3b5956f3c"
 ALPHABET = "ACDEFGHIKLMNPQRSTVWY"
 

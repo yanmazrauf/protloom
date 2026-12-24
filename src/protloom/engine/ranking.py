@@ -4,7 +4,6 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from protloom.config import TRANSFER_K
 from protloom.data.reference import AnnotationRecord
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
@@ -27,7 +26,7 @@ OPTIONAL_LIMITATIONS = {
 }
 
 LIMITATIONS = (
-    "Mean of TabICLv2 and cosine-weighted ProtT5 neighbor support. This score is "
+    "Mean of TabICLv2 and available sequence and annotation support. This score is "
     "uncalibrated and requires experimental verification."
 )
 
@@ -52,7 +51,12 @@ def rank_predictions(
     snap = state.snapshot
     raw_by_go = {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)}
     aspect = snap.term_aspect[candidates[0].col]
-    votes = state.neighbor_scores(aspect, TRANSFER_K)
+    sequence, annotation, matches = state.transfer(aspect)
+    votes = {
+        t: sequence.get(t, 0.0) + annotation.get(t, 0.0)
+        for t in sequence.keys() | annotation.keys()
+    }
+    components = 1 + bool(sequence) + bool(annotation)
     # A term supported only by the neighbors still competes in the final ranking.
     extra = sorted(
         votes.keys() - raw_by_go.keys() - state.knowledge.closure[aspect],
@@ -64,7 +68,12 @@ def rank_predictions(
     for t, count in zip(extra, counts, strict=True):
         if not count or state.query_not.intersection(snap.ontology.ancestors(t) | {t}):
             continue
-        candidates.append(Candidate(snap.term_col[t], t, {CandidateOrigin.NEIGHBOR: ranks[t]}))
+        origins = {}
+        if t in sequence:
+            origins[CandidateOrigin.NEIGHBOR] = ranks[t]
+        if t in annotation:
+            origins[CandidateOrigin.RELATIONSHIP] = ranks[t]
+        candidates.append(Candidate(snap.term_col[t], t, origins))
     model = {
         c.go_id: raw_by_go.get(c.go_id, 0.0)
         for c in candidates
@@ -72,7 +81,7 @@ def rank_predictions(
     }
     propagated_model = propagate_scores(snap.ontology, model)
     final = {
-        t: ((score + votes.get(t, 0.0)) / 2, inherited)
+        t: ((score + votes.get(t, 0.0)) / components, inherited)
         for t, (score, inherited) in propagated_model.items()
     }
     order = sorted(
@@ -81,7 +90,7 @@ def rank_predictions(
     )
     order = order[:limit] if limit else order
     names = snap.store.term_names(candidates[i].go_id for i in order)
-    support_rows = _supporting_neighbors(state, [candidates[i] for i in order])
+    support_rows = _supporting_neighbors(state, [candidates[i] for i in order], matches)
     eligible_counts = state.eligible_positive_counts(np.array([c.col for c in candidates]))
     predictions = []
     for rank, i in enumerate(order, start=1):
@@ -95,9 +104,10 @@ def rank_predictions(
                 name=names.get(cand.go_id, cand.go_id),
                 aspect=snap.term_aspect[cand.col],
                 score=round(score, 6),
-                raw_score=round((model[cand.go_id] + vote) / 2, 6),
+                raw_score=round((model[cand.go_id] + vote) / components, 6),
                 tabicl_score=round(propagated_model[cand.go_id][0], 6),
-                neighbor_score=round(vote, 6),
+                neighbor_score=round(sequence.get(cand.go_id, 0.0), 6) if sequence else None,
+                annotation_score=round(annotation.get(cand.go_id, 0.0), 6) if annotation else None,
                 propagated=propagated,
                 rank=rank,
                 evidence=PredictionEvidence(
@@ -129,24 +139,29 @@ def rank_predictions(
 
 
 def _supporting_neighbors(
-    state: RequestState, candidates: list[Candidate], per_term: int = 3
+    state: RequestState, candidates: list[Candidate], matches: np.ndarray, per_term: int = 3
 ) -> dict[int, list[SupportingNeighbor]]:
     """Nearest eligible reference proteins positive for each term, with the evidence
     codes of their annotations that entail it. Observed support, not verification."""
     snap = state.snapshot
     rows = state.query_neighbors.rows[0]
     sims = state.query_neighbors.similarities[0]
-    valid = rows >= 0
-    rows, sims = rows[valid], sims[valid]
-    if not rows.size or not candidates:
+    if not candidates:
         return {}
+    valid = (rows >= 0) & (sims > 0)
+    rows, sims = rows[valid], sims[valid]
     cols = np.asarray([c.col for c in candidates])
-    labels = snap.labels.propagated[rows][:, cols].toarray()
-    chosen: dict[int, list[tuple[int, float]]] = {}
+    seq_labels = snap.labels.propagated[rows][:, cols].toarray()
+    ann_labels = snap.labels.propagated[matches][:, cols].toarray()
+    chosen: dict[int, list[tuple[int, float, str]]] = {}
     for j, cand in enumerate(candidates):
-        hits = np.flatnonzero(labels[:, j])[:per_term]
-        chosen[cand.col] = [(int(rows[h]), float(sims[h])) for h in hits]
-    needed = sorted({r for v in chosen.values() for r, _ in v})
+        hits = np.flatnonzero(seq_labels[:, j])[:per_term]
+        support = [(int(rows[h]), float(sims[h]), "sequence") for h in hits]
+        for h in np.flatnonzero(ann_labels[:, j])[:per_term]:
+            row = int(matches[h])
+            support.append((row, float(state.annotation_similarity[row]), "annotation"))
+        chosen[cand.col] = support
+    needed = sorted({r for v in chosen.values() for r, _, _ in v})
     records = snap.store.proteins_by_rows(needed)
     annotations = snap.store.annotations(r.protein_id for r in records.values())
     by_protein: dict[int, list[AnnotationRecord]] = {}
@@ -156,7 +171,7 @@ def _supporting_neighbors(
     out: dict[int, list[SupportingNeighbor]] = {}
     for cand in candidates:
         items = []
-        for row, sim in chosen[cand.col]:
+        for row, sim, source in chosen[cand.col]:
             record = records[row]
             codes = sorted(
                 {
@@ -167,7 +182,10 @@ def _supporting_neighbors(
             )
             items.append(
                 SupportingNeighbor(
-                    accession=record.accession, similarity=round(sim, 4), evidence_codes=codes
+                    accession=record.accession,
+                    similarity=round(sim, 4),
+                    evidence_codes=codes,
+                    source="sequence" if source == "sequence" else "annotation",
                 )
             )
         out[cand.col] = items

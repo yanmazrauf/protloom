@@ -3,6 +3,7 @@
 import csv
 import json
 from collections import Counter, defaultdict
+from pathlib import Path
 
 import duckdb
 import numpy as np
@@ -17,13 +18,25 @@ from benchmarks.validation.cohort import (
     SWISS,
     TAXA,
     families,
+    outcome_path,
     settings,
     split_families,
 )
 from protloom.data.snapshots import sha256_file
 from protloom.ontology import ROOTS, Aspect, Ontology, OntologyError
 
-METHODS = ("protloom", "knn", "mlp", "proteinfer")
+LOCAL = (
+    "protloom",
+    "previous",
+    "knn",
+    "transfer",
+    "tabicl",
+    "without_annotation",
+    "without_sequence",
+)
+NEURAL = ("mlp", "proteinfer")
+METHODS = LOCAL + NEURAL
+PREVIOUS = OUT.parent / "previous"
 
 
 def family_groups(ids, pfam):
@@ -54,7 +67,7 @@ def verify(pool, data):
             ).fetchall()
         }
         end = db.execute("select max(annotation_date) from annotations").fetchone()[0]
-    if ids != train or end > "20260728" or targets & (train | prev):
+    if ids != train or end > "20261011" or targets & (train | prev):
         raise ValueError("Historical reference mismatch")
     seq = {pool["seq"][p] for p in targets}
     if len(seq) != len(targets) or any(pool["seq"][q] in seq for q in train | prev):
@@ -82,6 +95,10 @@ def verify(pool, data):
     ]:
         if hashes[p.name] != sha256_file(p):
             raise ValueError("Inference input changed")
+    if json.loads((PREVIOUS / "inputs.json").read_text()) != dict(
+        hashes, method="919ab79619d1e3d8"
+    ):
+        raise ValueError("Earlier implementation or evaluation inputs differ")
     if hashes["method"] != settings().fingerprint():
         raise ValueError("Method changed")
 
@@ -111,14 +128,18 @@ def matrices(pool, data, aspect, ids, graph):
     )
     cols = {t: j for j, t in enumerate(terms)}
     truth = np.zeros((len(ids), len(terms)), dtype=bool)
-    scores = {m: np.zeros_like(truth, dtype=np.float32) for m in METHODS[:2]}
-    for m in METHODS[2:]:
+    scores = {m: np.zeros_like(truth, dtype=np.float32) for m in LOCAL}
+    for m in NEURAL:
         scores[m] = neural(ROOT / f"{m}.npz", ids, graph, cols)
     for i, p in enumerate(ids):
         t = data["targets"][p][aspect.value]
         truth[i, [cols[g] for g in t]] = True
         row = json.loads((OUT / f"{p}-{aspect.value}.json").read_text())
-        for m in METHODS[:2]:
+        prior = json.loads((PREVIOUS / f"{p}-{aspect.value}.json").read_text())
+        if row["knn"] != prior["knn"]:
+            raise ValueError("Inconsistent nearest-neighbor scores")
+        row["previous"] = prior["protloom"]
+        for m in LOCAL:
             for term, v in row[m].items():
                 if term in cols:
                     scores[m][i, cols[term]] = v
@@ -134,6 +155,16 @@ def matrices(pool, data, aspect, ids, graph):
         for mat in scores.values():
             mat[i, known] = 0
     return truth, scores
+
+
+def restricted_map(matrix, support, truth):
+    """Score a ranking only where the comparison method assigned positive weight."""
+    return np.mean(
+        [
+            average_precision(np.where(available > 0, values, 0), labels)
+            for values, available, labels in zip(matrix, support, truth, strict=True)
+        ]
+    )
 
 
 def summarize(matrix, truth, weights):
@@ -184,6 +215,9 @@ def main():
                         truth[mask].sum(),
                         *point,
                         coverage,
+                        restricted_map(mat[mask], scores["previous"][mask], truth[mask]),
+                        restricted_map(mat[mask], scores["protloom"][mask], truth[mask]),
+                        np.count_nonzero((mat[mask] > 0) & truth[mask]) / truth[mask].sum(),
                     ]
                 )
                 if m == "protloom":
@@ -192,8 +226,8 @@ def main():
                     for j, metric in enumerate(["Fmax", "MAP"]):
                         diff = baseline_draws[j] - boot[j]
                         adjusted = ["", ""]
-                        if cohort == "all" and j == 0 and m == "knn":
-                            tail = 0.05 / 6
+                        if cohort == "all" and m == "previous":
+                            tail = 0.05 / 12
                             adjusted = np.quantile(diff, [tail, 1 - tail])
                         paired.append(
                             [
@@ -211,7 +245,10 @@ def main():
                         ap_by_id[p].append(value)
             if cohort == "all":
                 for i, p in enumerate(ids):
-                    status = json.loads((OUT / f"{p}-{a.value}.json").read_text())["outcome"]
+                    name = f"{p}-{a.value}.json"
+                    current = json.loads((OUT / name).read_text())
+                    previous = json.loads((PREVIOUS / name).read_text())
+                    status = current["outcome"]
                     outcomes[status] += 1
                     individual.append(
                         [
@@ -222,12 +259,17 @@ def main():
                             groups[i],
                             truth[i].sum(),
                             status,
+                            current["seconds"],
+                            previous["seconds"],
                             *ap_by_id[p],
                         ]
                     )
         print(a.value, len(ids), flush=True)
     write_table(
-        "scores.csv", "sample aspect method n clusters positives fmax map coverage", results
+        "scores.csv",
+        "sample aspect method n clusters positives fmax map coverage "
+        "map_on_previous_terms map_on_current_terms reach",
+        results,
     )
     write_table(
         "contrasts.csv",
@@ -236,7 +278,8 @@ def main():
     )
     write_table(
         "targets.csv",
-        "accession organism aspect novel cluster positives outcome " + " ".join(METHODS),
+        "accession organism aspect novel cluster positives outcome current_s previous_s "
+        + " ".join(METHODS),
         individual,
     )
     paths = [
@@ -244,7 +287,9 @@ def main():
         SWISS / "go-basic.obo",
         SWISS / "per-protein.h5",
         SWISS / "proteins.fasta.gz",
-        ROOT / "proteinfer.tar.gz",
+        Path("benchmarks/validation/excluded.txt"),
+        *(outcome_path(n) for n in TAXA),
+        HISTORY.parent / "proteinfer.tar.gz",
         ROOT / "proteinfer.npz",
         ROOT / "mlp.npz",
         ROOT / "encoded.txt",
@@ -258,6 +303,8 @@ def main():
     ]
     provenance = dict(
         method=settings().fingerprint(),
+        previous_method="919ab79619d1e3d8",
+        previous_commit="806a83f482bcc921f291a12336989a334bd1fafb",
         model_sha256=settings().model.checkpoint_sha256,
         diamond="2.2.9",
         tensorflow="2.20.0",
@@ -275,7 +322,7 @@ def main():
         novel=len(data["novel"]),
         sha256={p.as_posix(): sha256_file(p) for p in paths},
     )
-    (DEST / "manifest.json").write_text(json.dumps(provenance, indent=2) + "\n")
+    (DEST / "manifest.json").write_text(json.dumps(provenance, indent=2) + "\n", newline="\n")
 
 
 if __name__ == "__main__":

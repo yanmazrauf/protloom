@@ -87,13 +87,14 @@ const prediction = z.object({
   raw_score: z.number().nullish(),
   tabicl_score: z.number().min(0).max(1).nullish(),
   neighbor_score: z.number().min(0).max(1).nullish(),
+  annotation_score: z.number().min(0).max(1).nullish(),
   score_kind: z.literal("model_score"),
   propagated: z.boolean(),
   rank: z.number().int().min(1),
   evidence: z.object({
     origins: z.record(z.string(), z.number()),
     neighbors: z.array(
-      z.object({ accession: z.string(), similarity: z.number(), evidence_codes: z.array(z.string()) }),
+      z.object({ accession: z.string(), similarity: z.number(), source: z.enum(["sequence", "annotation"]).optional(), evidence_codes: z.array(z.string()) }),
     ),
     eligible_positives: z.number().int().nonnegative().nullish(),
     taxon_decision: z.enum(['compatible', 'incompatible', 'unknown']).optional(),

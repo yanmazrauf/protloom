@@ -36,7 +36,7 @@ LIMIT = 64  # per organism and aspect, before inference
 
 def settings() -> MethodConfig:
     method = MethodConfig.from_toml(Path("configs/method.toml"))
-    if method.model.n_estimators != 8 or method.context.policy != "adaptive":
+    if method != MethodConfig():
         raise ValueError("Production configuration changed")
     return method
 

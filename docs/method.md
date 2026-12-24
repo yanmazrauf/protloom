@@ -3,9 +3,9 @@
 The MCP service and research runner share the engine in `src/protloom/engine`.
 The [production settings](../configs/method.toml) define a single prediction method.
 For each GO aspect, it selects reference examples according to the query's
-annotations and sequence similarity. The eight TabICLv2 estimators use the
+annotations and sequence similarity. The two TabICLv2 estimators use the
 same examples and candidate terms. The final ranking gives equal weight to
-TabICLv2 and label transfer from the ten closest ProtT5 neighbors.
+each available source of support from TabICLv2, protein sequences and known GO terms.
 
 ## Prediction workflow
 
@@ -38,7 +38,7 @@ TabICLv2 and label transfer from the ten closest ProtT5 neighbors.
    positive), UNLABELED or EXPLICIT_NOT. EXPLICIT_NOT pairs and excluded rows are dropped.
    An unlabeled pair becomes a provisional negative only if its protein has a policy
    positive in the same aspect.
-5. **Selection**. Quotas are allocated by largest remainder over budget B=512. Within each
+5. **Selection**. Quotas are allocated by largest remainder over budget B=256. Within each
    pool, rows are ranked by `R = w_s·S + w_a·A + w_f·F + w_e·E` with deterministic hash
    tie-breaks. Caps apply: at most 16 rows per protein (shared by identical sequences) and
    at most max(4, ⌈2B/|C|⌉) rows per term. A default 1:1 positive:negative target is
@@ -59,35 +59,52 @@ TabICLv2 and label transfer from the ten closest ProtT5 neighbors.
    identified through `classes_`. The default uses one context sample.
 8. **Label transfer and ranking** ([ranking.py](../src/protloom/engine/ranking.py)).
    Before truncation, the engine takes the union of the TabICLv2 candidates and
-   eligible terms supported by the ten closest reference proteins. A term can
+   eligible terms supported by either set of reference proteins. A term can
    therefore appear even when it missed the 128-term model shortlist.
    The same exclusions for known terms, negative assertions and incompatible
    taxa apply. The engine abstains when it cannot construct a valid context.
 
 ### Score definition
 
-Let $N_{10}(q)$ be the ten closest eligible reference proteins, $w_i$ the
-nonnegative part of their cosine similarity to the query, and $y_{it}$ the
-indicator that protein $i$ carries term $t$ after GO propagation. The neighbor
-component is zero when all weights vanish. Otherwise it is
+Let $y_{it}$ indicate whether protein $i$ carries term $t$ after propagation.
+Each transfer channel returns the fraction of its weight that supports $t$.
 
 $$
-V(q,t) = \frac{\sum_{i \in N_{10}(q)} w_i y_{it}}{\sum_{i \in N_{10}(q)} w_i}.
+V(q,t) = \frac{\sum_i w_i y_{it}}{\sum_i w_i}
 $$
 
-The tabular component $T(q,t)$ is the largest TabICLv2 score assigned to
-$t$ or a scored descendant. A missing score contributes zero. The engine
-sorts terms by decreasing
+Both channels exclude the query and exact sequence matches. They use only
+proteins with experimental annotations in the requested aspect.
+
+- **Sequence.** Among the 128 nearest ProtT5 vectors, retain positive cosines
+  $s_i$ and weight each eligible protein by $\exp((s_i-\max_j s_j)/0.04)$.
+  Subtracting the maximum keeps the exponent bounded. The temperature
+  concentrates weight on close matches while allowing a wider pool of terms.
+- **Annotations.** Compare the query`s visible terms with each reference
+  protein`s propagated annotations across all three aspects. Use the
+  [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4) similarity as the
+  weight for up to 128 proteins with the highest positive overlap.
+  For sets $Q$ and $R_i$ the weight is
+  $\sum_{u\in Q\cap R_i} I(u) / \sum_{u\in Q\cup R_i} I(u)$.
+  Here $I(u)=\log_2((N+1)/(n_u+1))$, where $N$ counts annotated proteins
+  in the aspect of $u$ and $n_u$ counts those carrying $u$. Both counts
+  exclude query matches. Terms absent from the reference vocabulary are
+  omitted. A zero denominator gives zero overlap.
+
+The tabular score $T(q,t)$ is the largest model score for $t$ or a scored
+descendant within the eligible union. Let $A$ denote the transfer channels
+with positive total weight for this query and aspect. The final score is
 
 $$
-S(q,t) = \tfrac{1}{2} T(q,t) + \tfrac{1}{2} V(q,t).
+S(q,t) = \frac{T(q,t)+\sum_{a\in A}V_a(q,t)}{1+|A|}.
 $$
 
-Ties break by GO identifier. The response includes `tabicl_score`,
-`neighbor_score`, the final `score` and `raw_score` before the ancestor
-adjustment. The `propagated` flag identifies a lifted tabular score.
-The two components share sequence information. Neither statistical
-independence nor probability calibration is assumed.
+An available channel gives zero to a term it does not support. A channel
+with no eligible neighbors drops out for every term. The API reports
+`tabicl_score`, `neighbor_score` (sequence), `annotation_score` and `score`.
+The `raw_score` precedes ancestor propagation and `propagated` marks an
+inherited tabular score. Ties break by GO identifier. These correlated
+scores express ranking priority and have no probability calibration.
 
 ## Leakage controls (tested in `tests/test_engine.py`)
 
@@ -152,10 +169,10 @@ Reciprocal rank fusion combines the ranked lists within candidate limits.
 
 ## Research evaluation
 
-The [evaluation guide](evaluation.md) distinguishes the development data from
-the held-out CAFA5 targets. The service and benchmark use the same feature
-builder and scoring rule. The component comparison extracts the TabICLv2
-scores from each prediction before averaging.
+The [validation study](../benchmarks/validation) uses the production engine
+and measures each channel's contribution by recombining the component
+scores on the same predictions. The [evaluation guide](evaluation.md)
+identifies the historical studies and their code revisions.
 
 ## Implementation boundaries
 

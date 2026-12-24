@@ -2,31 +2,28 @@
 
 ## Study design
 
-The [four-organism temporal study](../benchmarks/temporal) informed the
-choice of scoring rule. We then fixed the rule and tested it on
-[652 held-out CAFA5 proteins](../benchmarks/cafa5) from human, mouse, rat
-and yeast. Each organism contributes 64 targets per GO aspect. Earlier
-targets and exact sequence matches were excluded.
+The [family holdout](../benchmarks/validation) compares the current method
+with its predecessor on 259 proteins from ten species. Each comparison uses
+the same October reference and December outcomes. Sequence and Pfam filters
+apply before building reference statistics. Paired family resampling accounts
+for shared domains among targets. The [reproduction instructions](../benchmarks/validation#reproduction)
+include both revisions and the separate ProteInfer environment.
 
-The primary comparison holds the reference data fixed. It asks how much
-the complete ranking gains over local ProtT5 neighbor transfer. We also
-report the TabICLv2 component, term frequency and three published CAFA5
-baselines. The [reproduction guide](../benchmarks/cafa5#reproduction) covers
-input files, inference, official scoring and paired uncertainty estimates.
-The [encoder comparison](../benchmarks/cafa5#sequence-encoder-check) tests
-retrieval on a smaller reference set and has no role in model selection.
+## Earlier studies
 
-The split separates target proteins. The CAFA5 release is shared with the
-[earlier yeast study](https://github.com/yanmazrauf/protloom/tree/8472d866d59cfcf416d489fee48d2fa768a10aee/benchmarks/cafa5).
+- The [four-species temporal analysis](../benchmarks/temporal) informed the
+  first scoring rule. Its outcome window overlaps the current one. The
+  protein sets are disjoint.
+- The [CAFA5 study](../benchmarks/cafa5) compared that rule with three
+  published baselines and matched controls on 652 additional proteins.
+  The [encoder comparison](../benchmarks/cafa5#sequence-encoder-check)
+  used a smaller reference set.
+- The [July to October holdout](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/validation)
+  served as development data for the current rule. It exposed gaps in
+  biological process coverage and cellular component ranking.
 
-The [temporal validation](../benchmarks/validation) uses 193 other proteins
-from ten species, archived annotations and a common reference filtered by
-sequence similarity and Pfam family. It includes a supervised ProtT5 MLP
-and a published ProteInfer network. We resample related targets together.
-See [reproduction](../benchmarks/validation#reproduction) for data versions
-and the separate TensorFlow environment.
-
-The studies use [shared metrics](../benchmarks/metrics.py). Raw downloads,
+Each study has its own cohort and reference. Compare methods within a study.
+The studies share [metric definitions](../benchmarks/metrics.py). Downloads,
 snapshots and model weights stay outside Git.
 
 ## Software verification

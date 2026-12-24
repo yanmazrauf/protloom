@@ -22,15 +22,16 @@ from protloom.data.snapshots import EncoderRecord, SourceRecord, sha256_file
 from protloom.ontology import ROOTS, Aspect, Ontology, OntologyError, is_policy_positive
 from protloom.providers.prott5 import FINGERPRINT, ProtT5Encoder
 from research.cafa5 import EXCLUDED
-from research.temporal import SWISS, settings
+from research.temporal import SOURCES, SWISS, settings
+from research.temporal import TAXA as DEVELOPMENT_TAXA
 
-ROOT = Path("data/validation")
-HISTORY = ROOT / "history"
-OUT = Path("results/validation")
+ROOT = Path("data/refresh")
+HISTORY = Path("data/validation/history")
+OUT = Path("results/refresh/current")
 SNAPSHOT = ROOT / "snapshots/heldout"
 DEST = Path(__file__).parent
-CUTOFF = "2026-08-05"
-LIMIT = 128
+CUTOFF = "2026-10-11"
+LIMIT = 96
 TAXA = {
     "arabidopsis": 3702,
     "chicken": 9031,
@@ -48,8 +49,12 @@ TAXA = {
 }
 
 
-def annotations(path, ids, ontology, before):
-    release = "2026-07-28" if before else "2026-10-11"
+def outcome_path(name):
+    folder = SOURCES if name in DEVELOPMENT_TAXA else HISTORY.parent / "sources"
+    return folder / f"{name}-after.gaf.gz"
+
+
+def annotations(path, ids, ontology, release):
     with gzip.open(path, "rt", encoding="utf8") as handle:
         date = next(line.split()[1] for line in handle if line.startswith("!date-generated:"))
     if date != release:
@@ -58,7 +63,7 @@ def annotations(path, ids, ontology, before):
     for rec in iter_gaf(path, ids):
         if len(rec.date) != 8 or not rec.date.isdigit() or rec.date > release.replace("-", ""):
             continue
-        if not before and rec.date <= CUTOFF.replace("-", ""):
+        if release > CUTOFF and rec.date <= CUTOFF.replace("-", ""):
             continue
         if not is_policy_positive(rec.evidence_code, rec.relation, rec.negated, "experimental"):
             continue
@@ -73,6 +78,7 @@ def annotations(path, ids, ontology, before):
 
 def collect():
     graph = Ontology.from_obo(SWISS / "go-basic.obo")
+    ROOT.mkdir(parents=True, exist_ok=True)
     previous = set(EXCLUDED.read_text().split())
     with (EXCLUDED.parent / "targets.csv").open() as handle:
         previous.update(r["accession"] for r in csv.DictReader(handle))
@@ -81,15 +87,20 @@ def collect():
         for r in iter_fasta(HISTORY / "proteins.fasta.gz")
         if r.reviewed and (r.taxon_id in TAXA.values() or r.accession in previous)
     }
-    known, eligible = {}, {}
+    prior_study = set((DEST / "excluded.txt").read_text().split())
+    known, eligible, population = {}, {}, {}
     for name, taxon in TAXA.items():
         ids = {p for p, r in records.items() if r.taxon_id == taxon}
-        earlier = annotations(HISTORY / f"{name}-before.gaf.gz", ids, graph, True)
-        later = annotations(HISTORY / f"{name}-after.gaf.gz", ids, graph, False)
+        july = annotations(HISTORY / f"{name}-before.gaf.gz", ids, graph, "2026-07-28")
+        earlier = annotations(HISTORY / f"{name}-after.gaf.gz", set(july), graph, CUTOFF)
+        later = annotations(outcome_path(name), set(july), graph, "2026-12-02")
+        population.update(july)
         known.update({p: sorted(ts) for p, ts in earlier.items()})
         counts = Counter()
         for p in earlier.keys() & later.keys():
-            new = graph.closure(later[p]) - graph.closure(earlier[p]) - ROOTS
+            if p in prior_study or len(records[p].sequence) > settings().limits.max_sequence_length:
+                continue
+            new = graph.closure(later[p]) - graph.closure(earlier[p] | july[p]) - ROOTS
             for aspect in {graph.aspect(t) for t in earlier[p]}:
                 terms = sorted(t for t in new if graph.aspect(t) == aspect)
                 if terms and p not in previous:
@@ -97,21 +108,21 @@ def collect():
                     counts[aspect.value] += 1
         print(name, len(earlier), counts, flush=True)
     # Archived and later copies of earlier test sequences both enter the exclusion screen.
-    seq = {p: records[p].sequence for p in known.keys() | (previous & records.keys())}
-    taxon = {p: records[p].taxon_id for p in known}
+    seq = {p: records[p].sequence for p in population.keys() | (previous & records.keys())}
+    taxon = {p: records[p].taxon_id for p in population}
     cache = []
     for r in iter_fasta(SWISS / "proteins.fasta.gz"):
         p = r.accession
         if p in previous and seq.get(p) != r.sequence:
             seq["old_" + p] = r.sequence
             previous.add("old_" + p)
-        if p in known and seq[p] == r.sequence:
+        if p in population and seq[p] == r.sequence:
             cache.append(p)
     data = dict(
         known=known,
         eligible=eligible,
         taxon=taxon,
-        previous=sorted(previous & seq.keys()),
+        previous=sorted((previous & seq.keys()) | prior_study),
         seq=seq,
         cache=cache,
     )
@@ -126,7 +137,7 @@ def fasta(path, ids, seq):
 
 
 def screen(pool):
-    diamond = shutil.which("diamond") or str(ROOT / "diamond.exe")
+    diamond = shutil.which("diamond") or str(HISTORY.parent / "diamond.exe")
     db = ROOT / "pool.fa"
     query = ROOT / "eligible.fa"
     fasta(db, pool["seq"], pool["seq"])
@@ -275,7 +286,7 @@ def build():
                 keep = line.split("|")[1] in reference
             if keep:
                 dst.write(line)
-    gaf = sorted(HISTORY.glob("*-before.gaf.gz"))
+    gaf = sorted(HISTORY.glob("*-after.gaf.gz"))
     records = [
         SourceRecord(name=p.name, sha256=sha256_file(p))
         for p in [HISTORY / "proteins.fasta.gz", *gaf]

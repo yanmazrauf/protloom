@@ -11,20 +11,20 @@ const QUESTIONS: Record<Aspect, string> = {
 
 function Evidence({ p }: { p: Prediction }) {
   const e = p.evidence;
+  const components = [
+    p.tabicl_score != null && `TabICLv2 ${p.tabicl_score.toFixed(3)}`,
+    p.neighbor_score != null && `sequence support ${p.neighbor_score.toFixed(3)}`,
+    p.annotation_score != null && `annotation support ${p.annotation_score.toFixed(3)}`,
+  ].filter(Boolean);
   return (
     <div className="evidence small">
-      {p.tabicl_score != null && p.neighbor_score != null && (
-        <p>
-          The ranking score averages TabICLv2 ({p.tabicl_score.toFixed(3)}) and
-          ProtT5 neighbor support ({p.neighbor_score.toFixed(3)}).
-        </p>
-      )}
+      {components.length > 0 && <p>Score components · {components.join(" · ")}</p>}
       <p>Candidate sources: {Object.entries(e.origins).map(([o, r]) => `${o} (rank ${r})`).join(", ") || "—"}</p>
       {e.eligible_positives != null && <p>Eligible reference proteins with this annotation: {e.eligible_positives}</p>}
       {e.neighbors.length > 0 && (
         <p>
           Similar reference proteins annotated with this term:{" "}
-          {e.neighbors.map((n) => `${n.accession} (cos ${n.similarity.toFixed(2)}${n.evidence_codes.length ? `, ${n.evidence_codes.join("/")}` : ""})`).join("; ")}
+          {e.neighbors.map((n) => `${n.accession} (${n.source === "annotation" ? "GO overlap" : "cos"} ${n.similarity.toFixed(2)}${n.evidence_codes.length ? `, ${n.evidence_codes.join("/")}` : ""})`).join("; ")}
         </p>
       )}
       {e.prototype_support != null && (
