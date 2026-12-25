@@ -211,12 +211,11 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
     @mcp.tool(
         name="predict_functions",
         title="Predict protein functions",
-        description="Rank candidate new GO functions (MF/BP/CC) for a protein with ProtLoom's "
-        "TabICLv2, sequence and annotation support, averaging available scores with observed "
-        "supporting evidence. The response also includes the protein's known annotations "
-        "and their evidence. Optional GO IDs are treated as user assumptions for this "
-        "analysis only. Uses metered GPU/CPU compute (typically tens of seconds); rate "
-        "limited. Scores are research rankings, not probabilities or experimental evidence.",
+        description="Rank GO terms for a protein from sequence similarity and shared GO "
+        "annotations. The response includes supporting proteins, known annotations and "
+        "their evidence. Optional GO IDs are user assumptions for this analysis only. "
+        "Predictions are rate limited. Scores indicate ranking priority and require "
+        "experimental verification.",
         annotations=_READ_ONLY,
         app=_UI,
     )

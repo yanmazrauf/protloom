@@ -67,21 +67,21 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
             raise RuntimeError(
                 f"Prediction unavailable on the expected snapshot ({payload.get('status')})"
             )
-        if not versions.get("model", "").startswith("TabICLClassifier:") or not any(
+        if versions.get("model") != "ProtLoom:label-transfer" or not any(
             aspect.get("predictions") for aspect in payload.get("predictions", [])
         ):
-            raise RuntimeError("Expected real TabICL predictions")
+            raise RuntimeError("Expected label-transfer predictions")
         for group in payload["predictions"]:
             for term in group["predictions"]:
-                parts = [
-                    term.get(k) for k in ("tabicl_score", "neighbor_score", "annotation_score")
-                ]
+                if group.get("context") or term.get("tabicl_score") is not None:
+                    raise RuntimeError("Unexpected tabular inference")
+                parts = [term.get(k) for k in ("neighbor_score", "annotation_score")]
                 active = [v for v in parts if v is not None]
                 mean = sum(active) / len(active)
                 if abs(term["score"] - mean) > 1.1e-6:
                     raise RuntimeError("Production score does not match its components")
     access = "anonymous" if token is None else "authenticated"
-    print(f"Verified {access} MCP access, UI and TabICL prediction on {snapshot}.")
+    print(f"Verified {access} MCP access, UI and label transfer on {snapshot}.")
     return {
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "access": access,

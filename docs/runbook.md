@@ -21,7 +21,7 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 | Function | Resources | Scale | Timeout |
 |---|---|---|---|
 | `mcp` (endpoint) | 1 vCPU, 2 GiB | 0–1 containers, 300 s idle | 120 s prediction budget by default, up to 140 s |
-| `Worker` (inference) | L4 GPU (override `PROTLOOM_WORKER_GPU`), 4 vCPU, 16 GiB | 0–1, 120 s idle | 300 s |
+| `Worker` (inference) | 4 vCPU, 16 GiB, CPU only for public access | 0–1, 120 s idle | 300 s |
 | `operate` (maintenance) | 4 vCPU, 32 GiB, volume writer | 0–1 | 6 h |
 
 ## Scripted path (Windows)
@@ -238,17 +238,13 @@ with the following arguments to inspect a synthetic record.
 { "accession": "X0S000" }
 ```
 
-For predictions, continue with the model and reference setup below.
+For predictions, continue with the reference setup below.
 
 ## Local prediction setup
 
-From the repository root, install the model dependencies and fetch the pinned TabICLv2
-checkpoint. The downloader verifies the checkpoint checksum.
-
-```powershell
-uv sync --extra model
-uv run python -c "from pathlib import Path; from protloom.config import MethodConfig; from protloom.engine.predictor import download_checkpoint; model = MethodConfig().model; download_checkpoint(Path('models'), model.checkpoint, model.checkpoint_sha256)"
-```
+Stored embeddings require only the core dependencies. Run `uv sync --frozen`
+from the repository root. The public worker runs on CPU and has no TabICL
+or PyTorch dependency.
 
 Use an existing real snapshot or prepare a small yeast reference. The download still
 retrieves the reviewed Swiss-Prot embedding file and selects the yeast accessions from it.
@@ -263,11 +259,26 @@ Keep live lookups off to use the pinned reference throughout the session.
 
 ```powershell
 $env:PROTLOOM_REFERENCE_ROOT = "data/local-reference"
-$env:PROTLOOM_MODEL_DIR = "models"
 $env:PROTLOOM_LIVE_PROVIDERS = "0"
 $env:PROTLOOM_PREDICTION_ENABLED = "1"
-uv run --extra model python -m protloom.mcp.server
+uv run python -m protloom.mcp.server
 ```
 
 Connect an MCP client to `http://127.0.0.1:8000/mcp` and use an accession with a stored
 embedding in the active snapshot.
+
+
+For novel sequences, install the optional model dependencies and configure
+`PROTLOOM_MODEL_DIR` with a compatible ProtT5 encoder under `prott5/`.
+The [encoder utilities](../src/protloom/providers/prott5.py) check compatibility
+against the snapshot.
+
+## Research checkpoint
+
+The [TabICL comparison](../benchmarks/ablation) requires the pinned checkpoint.
+The downloader verifies the SHA-256 digest.
+
+```powershell
+uv sync --extra model
+uv run python -c "from pathlib import Path; from protloom.config import MethodConfig; from protloom.engine.predictor import download_checkpoint; model = MethodConfig().model; download_checkpoint(Path('models'), model.checkpoint, model.checkpoint_sha256)"
+```

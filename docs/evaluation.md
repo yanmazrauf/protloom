@@ -2,17 +2,18 @@
 
 ## Study design
 
-The [family holdout](../benchmarks/validation) compares the current method
-with its predecessor on 259 proteins from ten species. Each comparison uses
-the same October reference and December outcomes. Sequence and Pfam filters
-apply before building reference statistics. Paired family resampling accounts
-for shared domains among targets. The [reproduction instructions](../benchmarks/validation#reproduction)
-include both revisions and the separate ProteInfer environment.
+The [TabICL comparison](../benchmarks/ablation) was the basis for selecting
+the current production method. It separates protein-level selection and test
+sets and evaluates each GO aspect at three levels of prior knowledge.
+The two implementations run in separate processes on matched inputs.
 
 ## Earlier studies
 
+- The [family holdout](../benchmarks/validation) compared two earlier
+  tabular scoring rules on 259 proteins from ten species. The analysis
+  of component scores motivated the standalone transfer experiment.
 - The [four-species temporal analysis](../benchmarks/temporal) informed the
-  first scoring rule. Its outcome window overlaps the current one. The
+  first scoring rule. Its outcome window overlaps the family holdout. The
   protein sets are disjoint.
 - The [CAFA5 study](../benchmarks/cafa5) compared that rule with three
   published baselines and matched controls on 652 additional proteins.
@@ -47,7 +48,7 @@ linked resampling groups and agreement with the protein-level results.
 Synthetic fixtures test software behavior only.
 
 For the [real model tests](../tests/test_model.py), install the
-[pinned checkpoint](runbook.md#local-prediction-setup) and run
+[pinned checkpoint](runbook.md#research-checkpoint) and run
 `uv run --extra model pytest -m model`. Tests that require unavailable weights
 are skipped. The [CI workflow](../.github/workflows/ci.yml) also verifies
 the interface and browser integration.

@@ -89,7 +89,7 @@ class Engine:
         self,
         snapshot: Snapshot,
         method: MethodConfig,
-        scorer: Scorer,
+        scorer: Scorer | None = None,
         *,
         generative_allowed: bool = False,
         retrospective: bool = False,
@@ -304,6 +304,13 @@ class Engine:
     def _predict_aspect(
         self, state: RequestState, aspect: Aspect, policy: SelectionPolicy, limit: int | None
     ) -> AspectPredictions:
+        if self.scorer is None:
+            ranked = rank_predictions(state, aspect, limit)
+            return AspectPredictions(
+                aspect=aspect,
+                outcome=AspectOutcome.PREDICTED if ranked else AspectOutcome.NO_CANDIDATES,
+                predictions=ranked,
+            )
         prepared = self.prepare_aspect(state, aspect, policy)
         if isinstance(prepared, AspectPredictions):
             return prepared
@@ -312,7 +319,7 @@ class Engine:
             aspect=aspect,
             outcome=AspectOutcome.PREDICTED,
             predictions=rank_predictions(
-                state, prepared.candidates, raw, prepared.query_inputs, limit
+                state, aspect, limit, prepared.candidates, raw, prepared.query_inputs
             ),
             context=prepared.summary,
         )

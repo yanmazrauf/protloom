@@ -547,7 +547,7 @@ def test_joint_ranking_uses_the_union_and_filters_known_terms(snapshot, method):
     known = state.knowledge.closure[aspect]
     candidate = prepared.candidates[0]
     inputs = prepared.query_inputs
-    predictions = rank_predictions(state, [candidate], np.array([0.8]), inputs, None)
+    predictions = rank_predictions(state, aspect, None, [candidate], np.array([0.8]), inputs)
     scores = {p.go_id: p for p in predictions}
     assert set(scores) == (votes - known) | {candidate.go_id}
     assert scores[candidate.go_id].tabicl_score == 0.8
@@ -567,7 +567,7 @@ def test_absent_annotation_channel_does_not_dilute_scores(snapshot, method):
     engine = Engine(snapshot, method, ridge_scorer)
     prepared = engine.prepare_aspect(state, Aspect.MF, method.context.policy)
     predictions = rank_predictions(
-        state, prepared.candidates[:1], np.array([0.8]), prepared.query_inputs, None
+        state, Aspect.MF, None, prepared.candidates[:1], np.array([0.8]), prepared.query_inputs
     )
     assert predictions
     for prediction in predictions:
@@ -615,3 +615,27 @@ def test_annotation_transfer_uses_information_weighted_overlap(snapshot, method)
     assert state.annotation_similarity[row] == pytest.approx(
         mass(known & observed) / mass(known | observed)
     )
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+def test_default_engine_only_uses_available_votes(snapshot, method, monkeypatch, annotated):
+    vector, sequence, accession = reference_query(snapshot, ROW)
+    known = known_terms(snapshot, ROW) if annotated else []
+    query = EngineQuery(
+        vector=vector, sequence=sequence, accession=accession, known=known, limit=None
+    )
+    engine = Engine(snapshot, method)
+    monkeypatch.setattr(
+        engine, "prepare_aspect", lambda *args: pytest.fail("Unexpected context construction")
+    )
+    state = engine.request_state(query)
+    for group in engine.predict(query).aspects:
+        assert group.context is None
+        seq, go, _ = state.transfer(group.aspect)
+        assert bool(go) == annotated
+        assert group.predictions
+        for r in group.predictions:
+            assert r.tabicl_score is None
+            assert r.go_id not in state.knowledge.closure[group.aspect]
+            expected = (seq.get(r.go_id, 0) + go.get(r.go_id, 0)) / (bool(seq) + bool(go))
+            assert r.score == pytest.approx(expected, abs=1e-6)

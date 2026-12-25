@@ -20,7 +20,7 @@ DATA = "/data"
 REPO = Path(__file__).resolve().parents[1]
 UI_HTML = REPO / "src" / "protloom" / "mcp" / "static" / "analysis.html"
 
-WORKER_GPU = os.environ.get("PROTLOOM_WORKER_GPU", "L4") or None
+PUBLIC_RELEASE = os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1"
 WORKER_CPU, WORKER_MEMORY_MB, WORKER_TIMEOUT_S = 4.0, 16384, 300
 MAX_SERVING_TIMEOUT_S = 140.0
 
@@ -38,7 +38,7 @@ _base = modal.Image.debian_slim(python_version="3.12").env(
 )
 # --no-default-groups: the images contain runtime dependencies only (no dev/research tools).
 endpoint_image = _base.uv_sync(str(REPO), frozen=True, extra_options="--no-default-groups")
-if os.environ.get("PROTLOOM_MODAL_PUBLIC_RELEASE") == "1":
+if PUBLIC_RELEASE:
     endpoint_image = endpoint_image.env({"PROTLOOM_MODAL_PUBLIC_RELEASE": "1"})
 endpoint_image = endpoint_image.add_local_python_source("protloom").add_local_file(
     UI_HTML, "/root/protloom/mcp/static/analysis.html"
@@ -47,13 +47,16 @@ endpoint_image = endpoint_image.add_local_dir(
     REPO / "src" / "protloom" / "mcp" / "public", "/root/protloom/mcp/public"
 )
 worker_image = _base.uv_sync(
-    str(REPO), frozen=True, extras=["model"], extra_options="--no-default-groups"
+    str(REPO),
+    frozen=True,
+    extras=[] if PUBLIC_RELEASE else ["model"],
+    extra_options="--no-default-groups",
 ).add_local_python_source("protloom")
 
 
 @app.cls(
     image=worker_image,
-    gpu=WORKER_GPU,
+    gpu=None if PUBLIC_RELEASE else os.environ.get("PROTLOOM_WORKER_GPU") or None,
     cpu=WORKER_CPU,
     memory=WORKER_MEMORY_MB,
     volumes={DATA: volume.read_only()},

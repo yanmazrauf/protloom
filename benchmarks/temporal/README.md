@@ -1,6 +1,6 @@
 # Temporal development cohort
 
-This study evaluated an [earlier scoring rule](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/temporal). Use that revision for reproduction. See the [current validation](../validation) for the deployed method.
+This study evaluated an [earlier scoring rule](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/temporal). Use that revision for reproduction. See the [current validation](../ablation) for the deployed method.
 
 
 We used 250 proteins from four organisms to examine why the tabular

@@ -133,8 +133,18 @@ class MethodConfig(_Frozen):
         with path.open("rb") as handle:
             return cls.model_validate(tomllib.load(handle))
 
+    def transfer_fingerprint(self) -> str:
+        """Settings that affect the production label-transfer rule."""
+        settings = {
+            "neighbors": self.candidates.neighbors,
+            "temperature": TRANSFER_TEMPERATURE,
+            "evidence": self.evidence.positive_policy,
+            "ranking": "mean-sequence-simgic",
+        }
+        return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
+
     def fingerprint(self) -> str:
-        """Stable short hash identifying the scientific settings of a run or result."""
+        """Full settings for reference builds and tabular research runs."""
         payload = json.dumps(
             {
                 "features": FEATURE_VERSION,

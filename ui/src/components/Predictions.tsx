@@ -87,7 +87,7 @@ export function Predictions({ analysis }: { analysis: Analysis }) {
       </div>
       <h3 className="question">{QUESTIONS[group.aspect]}</h3>
       {group.outcome !== "predicted" || !top.length ? (
-        <p className="muted">{group.message ?? "The model did not return candidates in this category."}</p>
+        <p className="muted">{group.message ?? "No eligible terms were found in this category."}</p>
       ) : (
         <>
           <ul className="highlights">
@@ -98,7 +98,7 @@ export function Predictions({ analysis }: { analysis: Analysis }) {
               </li>
             ))}
           </ul>
-          <p className="muted small">These are model-ranked hypotheses for research. Recorded annotations are shown separately.</p>
+          <p className="muted small">These rankings reflect support from similar proteins. Recorded annotations are shown separately.</p>
           <details className="disclosure">
             <summary>All ranked terms and evidence ({group.predictions.length})</summary>
             <div className="controls">
@@ -141,7 +141,7 @@ export function Predictions({ analysis }: { analysis: Analysis }) {
                 {rows.length === 0 && <tr><td colSpan={4} className="muted">No terms match the filter.</td></tr>}
               </tbody>
             </table>
-            <p className="muted small">Model scores rank candidates; they are not probabilities or experimental evidence. * propagated.</p>
+            <p className="muted small">Scores indicate relative support for each term. * propagated.</p>
           </details>
         </>
       )}

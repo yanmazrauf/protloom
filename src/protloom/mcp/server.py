@@ -5,8 +5,7 @@ Local development::
     uv run python -m tests.snapshot_fixture --root data/reference --publish
     PROTLOOM_REFERENCE_ROOT=data/reference uv run python -m protloom.mcp.server
 
-Prediction stays disabled unless ``PROTLOOM_PREDICTION_ENABLED=1`` and the TabICL
-checkpoint is available under ``PROTLOOM_MODEL_DIR``.
+Prediction stays disabled unless ``PROTLOOM_PREDICTION_ENABLED=1``.
 """
 
 from __future__ import annotations
@@ -37,9 +36,8 @@ UI_HTML = Path(__file__).parent / "static" / "analysis.html"
 PUBLIC_DOCS = Path(__file__).parent / "public"
 
 INSTRUCTIONS = (
-    "ProtLoom ranks plausible additional Gene Ontology functions for a protein using a frozen "
-    "tabular foundation model conditioned on reference proteins selected for the protein's "
-    "visible knowledge. Known database annotations are shown separately from predictions. "
+    "ProtLoom ranks additional Gene Ontology terms using ProtT5 sequence similarity and "
+    "overlap with known annotations. Recorded terms appear separately from predictions. "
     "Lead with the answer to the user's question in everyday language. Explain whether the "
     "prediction describes molecular activity, a biological process, or cellular location. "
     "Use term names first and keep identifiers and scores for details. Attribute any "
@@ -124,7 +122,7 @@ def build_service(
 ) -> ProtLoomService:
     method = settings.load_method_config()
     registry = SnapshotRegistry(settings.reference_root) if settings.reference_root else None
-    if backend is None and registry is not None and settings.model_dir is not None:
+    if backend is None and registry is not None:
         backend = model_backend(registry, method, settings.model_dir)
     return ProtLoomService(
         settings,

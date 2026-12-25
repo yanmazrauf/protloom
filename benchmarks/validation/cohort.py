@@ -136,14 +136,14 @@ def fasta(path, ids, seq):
             out.write(f">{p}\n{seq[p]}\n")
 
 
-def screen(pool):
+def screen(pool, root=ROOT):
     diamond = shutil.which("diamond") or str(HISTORY.parent / "diamond.exe")
-    db = ROOT / "pool.fa"
-    query = ROOT / "eligible.fa"
+    db = root / "pool.fa"
+    query = root / "eligible.fa"
     fasta(db, pool["seq"], pool["seq"])
     fasta(query, pool["eligible"], pool["seq"])
-    make = [diamond, "makedb", "--in", str(db), "--db", str(ROOT / "pool")]
-    align = [diamond, "blastp", "-q", str(query), "-d", str(ROOT / "pool")]
+    make = [diamond, "makedb", "--in", str(db), "--db", str(root / "pool")]
+    align = [diamond, "blastp", "-q", str(query), "-d", str(root / "pool")]
     limits = "--very-sensitive --max-target-seqs 0 --evalue 0.001 --id 30"
     coverage = "--query-cover 70 --subject-cover 70"
     columns = "--outfmt 6 qseqid sseqid pident qcovhsp scovhsp evalue"
@@ -157,7 +157,7 @@ def screen(pool):
             "--threads",
             "4",
             "-o",
-            str(ROOT / "hits.tsv"),
+            str(root / "hits.tsv"),
         ],
         check=True,
     )

@@ -1,5 +1,10 @@
 # Temporal validation with protein families held out
 
+This historical comparison used the [TabICLv2 implementation at 1efa384](https://github.com/yanmazrauf/protloom/tree/1efa384fc99fb1756e9260c7b0c8b1864ee8b45e).
+Use that revision for reproduction. See the [current comparison](../ablation)
+for the deployed method.
+
+
 We tested whether ProtLoom can rank additional functions when closely related
 proteins and proteins with matching Pfam families are absent from its reference.
 This study uses archived GOA releases. The [CAFA5 comparison](../cafa5) uses

@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from protloom.config import MethodConfig
 from protloom.data.snapshots import Snapshot, SnapshotError, SnapshotRegistry
 from protloom.engine.knowledge import KnownTerm
-from protloom.engine.predictor import ModelUnavailableError, Scorer, TabICLScorer
 from protloom.ontology import Aspect
 from protloom.schemas import AspectPredictions, ChannelReport, Status, Versions, sequence_sha256
 
@@ -76,39 +75,34 @@ def snapshot_versions(
         snapshot_created_at=m.created_at,
         uniprot_release=m.build_parameters.get("uniprot_release"),
         snapshot_kind=m.kind,
-        method_fingerprint=method.fingerprint() if method else None,
-        selection_policy=method.context.policy.value if method else None,
+        method_fingerprint=method.transfer_fingerprint() if method else None,
+        selection_policy="label_transfer" if method else None,
         model=model,
         encoder=m.encoder.fingerprint,
     )
 
 
 def model_backend(
-    registry: SnapshotRegistry, method: MethodConfig, model_dir: Path
+    registry: SnapshotRegistry, method: MethodConfig, model_dir: Path | None
 ) -> PredictionBackend:
-    """Create the same local-checkpoint backend for the MCP process and Modal worker."""
+    """Stored embeddings need no model. Load ProtT5 only for novel sequences."""
     from protloom.providers.prott5 import ProtT5Encoder
 
     model_lock = Lock()
-    scorer: TabICLScorer | None = None
     encoder: ProtT5Encoder | None = None
-
-    def get_scorer() -> TabICLScorer:
-        nonlocal scorer
-        with model_lock:
-            if scorer is None:
-                scorer = TabICLScorer.from_config(model_dir, method)
-            return scorer
 
     def get_encoder() -> ProtT5Encoder:
         nonlocal encoder
+        assert model_dir is not None
         with model_lock:
             if encoder is None:
                 encoder = ProtT5Encoder(model_dir / "prott5")
             return encoder
 
     def predict(request: PredictionRequest) -> PredictionResponse:
-        return run_prediction(request, registry, method, get_scorer, get_encoder)
+        return run_prediction(
+            request, registry, method, get_encoder if model_dir is not None else None
+        )
 
     return predict
 
@@ -142,7 +136,6 @@ def run_prediction(
     request: PredictionRequest,
     registry: SnapshotRegistry,
     method: MethodConfig,
-    scorer_factory: Callable[[], Scorer],
     encoder_factory: Callable[[], Encoder] | None = None,
 ) -> PredictionResponse:
     """Execute a prediction on the worker (or in-process locally)."""
@@ -162,29 +155,24 @@ def run_prediction(
     except UnsupportedSequenceError as exc:
         return PredictionResponse(status=Status.UNSUPPORTED_SEQUENCE, message=str(exc))
     embed_ms = (time.perf_counter() - start) * 1000
-    try:
-        scorer = scorer_factory()
-        engine = Engine(snapshot, method, scorer, generative_allowed=request.generative_allowed)
-        result = engine.predict(
-            EngineQuery(
-                vector=vector,
-                sequence=request.sequence,
-                aspects=request.aspects,
-                known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
-                negated=frozenset(request.negated),
-                accession=request.accession,
-                taxon_id=request.taxon_id,
-                limit=request.limit,
-                generative_enrichment=request.generative_enrichment,
-            )
+    engine = Engine(snapshot, method, generative_allowed=request.generative_allowed)
+    result = engine.predict(
+        EngineQuery(
+            vector=vector,
+            sequence=request.sequence,
+            aspects=request.aspects,
+            known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
+            negated=frozenset(request.negated),
+            accession=request.accession,
+            taxon_id=request.taxon_id,
+            limit=request.limit,
+            generative_enrichment=request.generative_enrichment,
         )
-    except ModelUnavailableError as exc:
-        return PredictionResponse(status=Status.MODEL_UNAVAILABLE, message=str(exc))
-    model = getattr(scorer, "identity", type(scorer).__name__)
+    )
     return PredictionResponse(
         status=Status.OK,
         aspects=result.aspects,
-        versions=snapshot_versions(snapshot, method, model),
+        versions=snapshot_versions(snapshot, method, "ProtLoom:label-transfer"),
         timing_ms={"embedding": embed_ms, **result.timing_ms},
         embedding=embedding,
         channels=result.channels,

@@ -1,0 +1,24 @@
+{
+  "baseline": "c3339f81af7dbe73",
+  "transfer": "a34cbca6e93af6fd",
+  "selected": {
+    "NK": "transfer",
+    "LK": "transfer",
+    "PK": "transfer"
+  },
+  "selection": 437,
+  "test": 819,
+  "previous": 1670,
+  "draws": 5000,
+  "setup_seconds": {
+    "tabicl": 6.779502899968065,
+    "transfer": 0.0001501000951975584
+  },
+  "sha256": {
+    "data/verification/cafa5-official-22381862/full_evaluation.tar.gz": "b3ef78a05ea724232e5c03cfab57d7db33518e646c4ae464d386a7699d317394",
+    "data/cafa5/toi_2025_03.tsv": "579b85022efc121c920cc47550546ce125dab9c1d51dacc0bbf5812b777dd917",
+    "data/ablation/cases.json": "196c84481a00e5065640eb4686eb003620ceed0343a075e07da2f437a53479b5",
+    "data/ablation/hits.tsv": "0c03bf4a1b58ad9d596268a736f6b30e1c32310691cb2e5a2eb14acb7cc774a7",
+    "data/cafa5/snapshots/multispecies/go-basic.obo": "0c0062efbb1b199a6a54e62c0c48ff0038d39173aecc7edfab66a20090d5ec2d"
+  }
+}

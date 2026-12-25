@@ -1,7 +1,4 @@
-# ProtLoom scientific defaults (provisional starting points, not tuned constants).
-# Tune only on held-out validation data and record the frozen values with each run.
-
-seed = 0
+# Production label transfer. The research comparator uses the Python defaults.
 
 [evidence]
 # "experimental": EXP/IDA/IPI/IMP/IGI/IEP and high-throughput HTP/HDA/HMP/HGI/HEP.
@@ -10,57 +7,9 @@ positive_policy = "experimental"
 
 [candidates]
 neighbors = 128
-per_source = 64
-max_per_aspect = 128
-rrf_k = 60
-min_prototype_support = 3
-min_cooccurrence_support = 3
-cooccurrence_smoothing = 1.0
-
-[context]
-policy = "adaptive"            # adaptive | function_conditioned | fixed | nearest
-objective = "legacy"           # coverage, mmr, adaptive_redundancy, fixed_coverage in research
-lambda_max = 0.25
-mu_max = 0.25
-budget = 256                   # context rows per aspect
-negative_ratio = 1.0           # provisional negatives per positive
-per_protein_cap = 16
-min_rows_per_class = 8
-min_function_share = 0.1       # floor for the function pool under adaptive allocation
-evidence_weight = 0.3          # relevance weight of evidence reliability E
-annotation_pool_terms = 8      # most specific visible terms used to seed the annotation pool
-annotation_pool_proteins = 128
-function_pool_positives = 8    # per candidate term
-function_pool_unlabeled = 8    # per candidate term
-pu_bags = 1
-
-[features]
-pca_components = 32
-neighbor_feature_k = 32
-
-[model]
-checkpoint = "tabicl-classifier-v2-20260212.ckpt"
-checkpoint_sha256 = "bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0"
-n_estimators = 2
-batch_size = 2
 
 [limits]
 max_sequence_length = 4000
 min_sequence_length = 16
 max_results = 50
 max_assumptions = 25
-
-[structure]
-# Research-first structural evidence; disabled until validated on development data.
-enabled = false
-integration = "fixed"          # fixed | adaptive
-weight = 0.0                   # 0 reproduces the standard path
-min_probability = 0.5
-min_alignment_tm = 0.5
-min_coverage = 0.5
-max_neighbors = 32
-
-[generative]
-# Vetted published artifacts only; contributes candidates inside existing limits.
-max_terms = 16
-min_cosine = 0.0

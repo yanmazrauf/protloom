@@ -15,7 +15,7 @@
 <main>
   <header><img src="/icon.png" width="48" height="48" alt=""><h1>ProtLoom</h1></header>
   <p>Look up experimentally annotated protein functions and rank additional Gene Ontology
-    terms with a TabICL model conditioned on each protein’s available evidence.</p>
+    terms using sequence similarity and shared GO annotations.</p>
   <h2>Use ProtLoom in Claude</h2>
   <p>Open a Claude conversation with the ProtLoom connector enabled. The service works with
     reviewed UniProt accessions or protein names. It uses a versioned Swiss-Prot reference
@@ -29,8 +29,8 @@
     add a GO term as a hypothesis. The result keeps your hypothesis separate from
     recorded annotations and reports how the rankings changed.</p>
   <h2>Limits and troubleshooting</h2>
-  <p>The service shares 12 model runs per UTC day across users. A comparison uses up to two
-    model runs. If the quota is exhausted, try again after 00:00 UTC. You can still search
+  <p>The service shares 12 prediction runs per UTC day across users. A comparison uses up to two
+    prediction runs. If the quota is exhausted, try again after 00:00 UTC. You can still search
     for proteins and inspect their known annotations. If a protein name matches several
     records, select its UniProt accession before running a prediction.</p>
   <p>Prediction scores are rankings for research. Confirm protein functions against published

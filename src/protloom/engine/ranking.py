@@ -8,7 +8,7 @@ from protloom.data.reference import AnnotationRecord
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
 from protloom.engine.request import RequestState
-from protloom.ontology import Ontology
+from protloom.ontology import Aspect, Ontology
 from protloom.schemas import (
     OPTIONAL_SOURCES,
     CandidateOrigin,
@@ -43,27 +43,31 @@ def propagate_scores(ontology: Ontology, raw: Mapping[str, float]) -> dict[str, 
 
 def rank_predictions(
     state: RequestState,
-    candidates: list[Candidate],
-    raw: np.ndarray,
-    inputs: PairInputs,
+    aspect: Aspect,
     limit: int | None,
+    candidates: list[Candidate] | None = None,
+    raw: np.ndarray | None = None,
+    inputs: PairInputs | None = None,
 ) -> list[Prediction]:
     snap = state.snapshot
-    raw_by_go = {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)}
-    aspect = snap.term_aspect[candidates[0].col]
+    candidates = list(candidates or [])
+    raw_by_go = (
+        {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)} if raw is not None else {}
+    )
     sequence, annotation, matches = state.transfer(aspect)
     votes = {
         t: sequence.get(t, 0.0) + annotation.get(t, 0.0)
         for t in sequence.keys() | annotation.keys()
     }
-    components = 1 + bool(sequence) + bool(annotation)
+    components = bool(raw_by_go) + bool(sequence) + bool(annotation)
+    if not components:
+        return []
     # A term supported only by the neighbors still competes in the final ranking.
     extra = sorted(
         votes.keys() - raw_by_go.keys() - state.knowledge.closure[aspect],
         key=lambda t: (-votes[t], t),
     )
     counts = state.eligible_positive_counts(np.array([snap.term_col[t] for t in extra], dtype=int))
-    candidates = list(candidates)
     ranks = {t: i for i, t in enumerate(sorted(votes, key=lambda t: (-votes[t], t)), 1)}
     for t, count in zip(extra, counts, strict=True):
         if not count or state.query_not.intersection(snap.ontology.ancestors(t) | {t}):
@@ -79,7 +83,9 @@ def rank_predictions(
         for c in candidates
         if state.taxon_id is None or state.taxon_decision(c.go_id, state.taxon_id) != "incompatible"
     }
-    propagated_model = propagate_scores(snap.ontology, model)
+    propagated_model = (
+        propagate_scores(snap.ontology, model) if raw_by_go else {t: (0.0, False) for t in model}
+    )
     final = {
         t: ((score + votes.get(t, 0.0)) / components, inherited)
         for t, (score, inherited) in propagated_model.items()
@@ -96,7 +102,7 @@ def rank_predictions(
     for rank, i in enumerate(order, start=1):
         cand = candidates[i]
         score, propagated = final[cand.go_id]
-        proto = inputs.proto_cos[i] if i < len(inputs.proto_cos) else np.nan
+        proto = inputs.proto_cos[i] if inputs is not None and i < len(inputs.proto_cos) else np.nan
         vote = votes.get(cand.go_id, 0.0)
         predictions.append(
             Prediction(
@@ -105,7 +111,7 @@ def rank_predictions(
                 aspect=snap.term_aspect[cand.col],
                 score=round(score, 6),
                 raw_score=round((model[cand.go_id] + vote) / components, 6),
-                tabicl_score=round(propagated_model[cand.go_id][0], 6),
+                tabicl_score=round(propagated_model[cand.go_id][0], 6) if raw_by_go else None,
                 neighbor_score=round(sequence.get(cand.go_id, 0.0), 6) if sequence else None,
                 annotation_score=round(annotation.get(cand.go_id, 0.0), 6) if annotation else None,
                 propagated=propagated,
@@ -115,7 +121,9 @@ def rank_predictions(
                     eligible_positives=int(eligible_counts[i]),
                     taxon_decision=state.taxon_decision(cand.go_id, state.taxon_id),
                     neighbors=support_rows.get(cand.col, []),
-                    prototype_support=int(inputs.proto_support[i]) if np.isfinite(proto) else None,
+                    prototype_support=int(inputs.proto_support[i])
+                    if inputs is not None and np.isfinite(proto)
+                    else None,
                     prototype_similarity=round(float(proto), 4) if np.isfinite(proto) else None,
                     related_known_term=cand.related_term,
                     additional=[
@@ -132,7 +140,11 @@ def rank_predictions(
                         if origin in OPTIONAL_SOURCES
                     ],
                 ),
-                limitations=[LIMITATIONS],
+                limitations=[
+                    LIMITATIONS
+                    if raw_by_go
+                    else "Label transfer score. Requires experimental verification."
+                ],
             )
         )
     return predictions

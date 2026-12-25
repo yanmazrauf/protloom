@@ -1,6 +1,6 @@
 # CAFA5 evaluation on held-out proteins
 
-This study evaluated an [earlier scoring rule](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/cafa5). Use that revision for reproduction. See the [current validation](../validation) for the deployed method.
+This study evaluated an [earlier scoring rule](https://github.com/yanmazrauf/protloom/tree/806a83f482bcc921f291a12336989a334bd1fafb/benchmarks/cafa5). Use that revision for reproduction. See the [current validation](../ablation) for the deployed method.
 
 
 **Question.** Does ProtLoom recover more newly recorded functions than
@@ -232,7 +232,7 @@ comparing runs. Live upstream files change.
 | `data/cafa5/` | `baselines.tar.gz` from Zenodo record 20186533 |
 | `data/sources/swissprot-curated/` | Swiss-Prot `proteins.fasta.gz`, `per-protein.h5`, `reldate.txt` |
 | `data/temporal/sources/` | GOA files `{human,mouse,rat,yeast}-after.gaf.gz` from 2 December 2026, as in the [temporal study](../temporal) |
-| `models/` | Pinned TabICLv2 checkpoint from the [runbook](../../docs/runbook.md#local-prediction-setup) |
+| `models/` | Pinned TabICLv2 checkpoint from the [runbook](../../docs/runbook.md#research-checkpoint) |
 
 ```sh
 uv run --no-sync python -m research.cafa5 prepare

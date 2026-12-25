@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="894" viewBox="0 0 1040 894" role="img" aria-labelledby="title desc">
   <title id="title">ProtLoom data and prediction workflow</title>
-  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. TabICLv2 uses adaptive examples. Two reference searches transfer labels by sequence and shared GO terms. The mean ranks the union of eligible terms in each GO aspect.</desc>
+  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. Two reference searches transfer labels by sequence and shared GO terms. The mean ranks the union of eligible terms in each GO aspect.</desc>
   <defs>
     <style>
       text {font:17px Arial,sans-serif; fill:#354f62}
@@ -43,40 +43,40 @@
   <path class="rule" d="M385 194H998"/>
   <use href="#store" x="387" y="206"/>
   <text class="head" x="444" y="221">GO graph and sparse labels</text>
-  <text x="444" y="245">Ancestor relations, propagated labels and term prototypes</text>
+  <text x="444" y="245">Ancestor relations, propagated labels and support counts</text>
   <path class="line" d="M181 268V301"/>
   <path class="line" d="M691 268V301"/>
   <rect x="20" y="303" width="1000" height="96" rx="12" fill="#163750"/>
   <text x="42" y="340" style="fill:white;font-weight:bold;font-size:21px">03   Retrieve eligible neighbors and identify known terms</text>
   <text x="42" y="372" style="fill:#e5f0f7">Exclude the query and exact sequence matches. Repeat separately for molecular function, process and component.</text>
-  <path class="line" d="M323 399V432"/>
-  <path class="line" d="M831 399V432"/>
-  <rect class="card" x="20" y="434" width="606" height="296" rx="12"/>
-  <text class="label" x="42" y="466">04A   TABULAR INFERENCE</text>
-  <text class="head" x="42" y="501">Retrieve up to 128 candidate terms</text>
-  <text x="42" y="528">Fuse neighbor, prototype and annotation rankings.</text>
-  <path class="rule" d="M42 546H601"/>
-  <text class="head" x="42" y="578">Select up to 256 labeled examples</text>
-  <text x="42" y="605">Allocate pairs by sequence similarity and visible knowledge.</text>
-  <path class="rule" d="M42 624H601"/>
-  <text class="head" x="42" y="655">Score with two TabICLv2 estimators</text>
-  <text x="42" y="682">Each table uses 53 protein and 22 pair features.</text>
-  <text x="42" y="707">Lift ancestor scores to the highest descendant score.</text>
-  <rect class="card" x="646" y="434" width="374" height="296" rx="12"/>
-  <text class="label" x="668" y="466">04B   LABEL TRANSFER</text>
-  <text class="head" x="668" y="501">Sequence similarity</text>
-  <text x="668" y="528">Weight up to 128 ProtT5 hits.</text>
-  <path class="rule" d="M668 546H998"/>
-  <text class="head" x="668" y="578">Shared GO annotations</text>
-  <text x="668" y="605">Weight up to 128 by overlap (IC).</text>
-  <path class="rule" d="M668 624H998"/>
-  <text class="head" x="668" y="655">Vote within each set</text>
-  <text x="668" y="682">Sum weights for the term and</text>
-  <text x="668" y="707">divide by the total in that set.</text>
-  <path class="line" d="M323 730V763"/>
-  <path class="line" d="M831 730V763"/>
+  <path class="line" d="M265 399V432"/>
+  <path class="line" d="M775 399V432"/>
+  <rect class="card" x="20" y="434" width="490" height="296" rx="12"/>
+  <text class="label" x="42" y="466">04A   SEQUENCE SIMILARITY</text>
+  <text class="head" x="42" y="503">Retrieve ProtT5 neighbors</text>
+  <text x="42" y="530">Search the 128 closest sequence vectors.</text>
+  <path class="rule" d="M42 548H488"/>
+  <text class="head" x="42" y="580">Weight positive cosine matches</text>
+  <text x="42" y="607">Apply softmax with temperature 0.04.</text>
+  <path class="rule" d="M42 625H488"/>
+  <text class="head" x="42" y="656">Sequence support</text>
+  <text x="42" y="683">Fraction of total sequence weight carried</text>
+  <text x="42" y="707">by proteins annotated with each term.</text>
+  <rect class="card" x="530" y="434" width="490" height="296" rx="12"/>
+  <text class="label" x="552" y="466">04B   SHARED ANNOTATIONS</text>
+  <text class="head" x="552" y="503">Compare known GO terms</text>
+  <text x="552" y="530">Measure overlap across all three aspects.</text>
+  <path class="rule" d="M552 548H998"/>
+  <text class="head" x="552" y="580">Weight by information content</text>
+  <text x="552" y="607">Keep up to 128 positive simGIC matches.</text>
+  <path class="rule" d="M552 625H998"/>
+  <text class="head" x="552" y="656">Annotation support</text>
+  <text x="552" y="683">Fraction of total overlap weight carried</text>
+  <text x="552" y="707">by proteins annotated with each term.</text>
+  <path class="line" d="M265 730V763"/>
+  <path class="line" d="M775 730V763"/>
   <rect x="20" y="765" width="1000" height="109" rx="12" fill="#ddf2ed" stroke="#94c8be"/>
   <text class="label" x="42" y="796">05   RANK ELIGIBLE TERMS</text>
-  <text class="head" x="42" y="828">Mean of TabICLv2, sequence support and annotation support</text>
-  <text x="42" y="855">Omit unavailable channels. Return ranked terms, component scores, evidence and the snapshot ID.</text>
+  <text class="head" x="42" y="828">Average the available votes. Use sequence alone for unannotated proteins.</text>
+  <text x="42" y="855">Remove known and excluded terms. Return ranked terms, supporting proteins, evidence codes and snapshot ID.</text>
 </svg>

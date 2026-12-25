@@ -21,7 +21,6 @@ from protloom.providers.uniprot import ProviderUnavailableError, UniProtClient
 from protloom.results import MAX_DISPLAYED_ANNOTATIONS, align_changes, summarize_annotations
 from protloom.schemas import AnalysisResult, Annotation, AnnotationOrigin, ProteinQuery, Status
 from protloom.service import ProtLoomService
-from tests.conftest import ridge_scorer
 
 TOKEN = "t" * 40
 
@@ -136,7 +135,7 @@ def make_service(
     if backend is None:
 
         def backend(request):
-            return run_prediction(request, registry, method, lambda: ridge_scorer)
+            return run_prediction(request, registry, method)
 
     return ProtLoomService(settings, method, registry, backend, uniprot=up, quickgo=qg)
 
@@ -211,7 +210,10 @@ def test_prediction_reuses_snapshot_embedding_and_rejects_unvalidated_encoding(
     result = service.predict(ProteinQuery(accession="X0S030", limit=5))
     assert result.status == Status.OK
     assert all(len(a.predictions) <= 5 for a in result.predictions)
-    assert result.versions.method_fingerprint == MethodConfig().fingerprint()
+    assert result.versions.method_fingerprint == MethodConfig().transfer_fingerprint()
+    assert result.versions.model == "ProtLoom:label-transfer"
+    assert all(a.context is None for a in result.predictions)
+    assert all(r.tabicl_score is None for a in result.predictions for r in a.predictions)
     novel = "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQ"
     seq_result = service.predict(ProteinQuery(sequence=novel))
     assert seq_result.status == Status.UNSUPPORTED_SEQUENCE
@@ -434,7 +436,7 @@ def test_enrichment_request_without_capability_returns_standard_once(reference_r
 
     def backend(request):
         calls.append(request)
-        return run_prediction(request, registry, MethodConfig(), lambda: ridge_scorer)
+        return run_prediction(request, registry, MethodConfig())
 
     service = make_service(reference_root, backend=backend)
     result = service.predict(
@@ -478,7 +480,7 @@ def test_comparison_keeps_the_requested_mode(reference_root):
 
     def backend(request):
         calls.append(request.generative_enrichment)
-        return run_prediction(request, registry, MethodConfig(), lambda: ridge_scorer)
+        return run_prediction(request, registry, MethodConfig())
 
     service = make_service(reference_root, backend=backend)
     base = service.predict(ProteinQuery(accession="X0S030", aspects=["BP"]))

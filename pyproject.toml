@@ -1,7 +1,7 @@
 [project]
 name = "protloom"
 version = "0.1.0"
-description = "Knowledge-adaptive tabular in-context learning for protein function prediction"
+description = "Protein function prediction by sequence and annotation similarity"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -16,8 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Model runtime: frozen TabICLv2 classifier and the ProtT5 encoder. Installed in the
-# Modal inference worker and for real-model smoke tests, not in the MCP endpoint.
+# Optional ProtT5 sequence encoding and the TabICL research comparator.
 model = [
   "tabicl>=2.2,<2.3",
   "torch>=2.15,<3",

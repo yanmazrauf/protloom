@@ -10,7 +10,7 @@ listing lets people find ProtLoom by name in Claude Desktop and add it from the 
 | --- | --- |
 | Product name | ProtLoom |
 | Proposed slug | `protloom`, subject to availability |
-| One-line description | Look up known protein functions and rank additional Gene Ontology terms with a knowledge-adaptive research model. |
+| One-line description | Look up known protein functions and rank additional Gene Ontology terms by sequence and annotation similarity. |
 | Server URL | https://rauf-yanmaz--protloom-mcp.us-east.modal.run/mcp |
 | User documentation | https://rauf-yanmaz--protloom-mcp.us-east.modal.run/guide |
 | Privacy notice | https://rauf-yanmaz--protloom-mcp.us-east.modal.run/privacy |
@@ -23,7 +23,7 @@ listing lets people find ProtLoom by name in Claude Desktop and add it from the 
 ProtLoom brings reviewed protein annotations and research predictions into Claude.
 Search Swiss-Prot by protein name or UniProt accession. Open the interactive analysis
 to inspect known Gene Ontology annotations with their evidence. Ask ProtLoom to rank
-additional functions using frozen TabICL and a query-specific learning context.
+additional functions using sequence similarity and shared GO annotations.
 Compare how the rankings change when you supply a GO term as a hypothesis. The result
 distinguishes known annotations, model rankings and user assumptions. Predictions
 use precomputed reference embeddings and share a global daily quota.
