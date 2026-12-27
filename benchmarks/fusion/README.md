@@ -117,14 +117,12 @@ The saved weights, term identifiers and standardization statistics occupied
 48.4 MiB. The reranker and MLP share this one training cost per reference
 fit. We do not infer a cloud bill from these local measurements.
 
-**Recommendation.** Use the supported reranker for the accuracy-focused
-study. Use the MLP alone if inference throughput takes priority over
-reference evidence. The deployed transfer rule remains appropriate when
-supervised training is unavailable. These weights were fitted to an
-experimental reference and are not interchangeable with the live Swiss-Prot
-snapshot. A deployment would require matching the training reference to the
-service and protecting existing annotations from inclusion in their own
-training examples.
+**Deployment.** ProtLoom uses the supported reranker. The MLP alone
+was faster but can propose terms with no supporting neighbor. The hosted
+service uses [separate Swiss-Prot models](../../deployment/model-manifest.json).
+It selects a sequence-held-out model for each aspect in which the query
+contributed training labels. These measurements apply to the historical
+reference used in this study.
 
 ## Study design
 

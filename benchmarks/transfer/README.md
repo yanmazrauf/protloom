@@ -1,5 +1,8 @@
 # Predicting terms in an unannotated GO aspect
 
+Here “ProtLoom” denotes the transfer component in isolation. The
+[combined method](../fusion) adds neural reranking after retrieval.
+
 We asked why a supervised classifier ranked new terms above the original
 ProtLoom rule when the requested aspect lacked annotations. We tested a
 single change in how ProtLoom handles these queries. The revised rule

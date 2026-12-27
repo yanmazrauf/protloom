@@ -31,7 +31,7 @@ def peak_mib():
 def main():
     import torch
 
-    from benchmarks.validation.mlp import train_model
+    from protloom.training import train_model
 
     ROOT.mkdir(exist_ok=True, parents=True)
     snap = Snapshot(SNAPSHOT, verify=True)

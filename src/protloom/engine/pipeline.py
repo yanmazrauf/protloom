@@ -30,6 +30,7 @@ from protloom.engine.knowledge import (
 from protloom.engine.predictor import Scorer
 from protloom.engine.ranking import rank_predictions
 from protloom.engine.request import RequestState
+from protloom.mlp import Reranker
 from protloom.ontology import Aspect
 from protloom.schemas import (
     AspectOutcome,
@@ -93,9 +94,13 @@ class Engine:
         *,
         generative_allowed: bool = False,
         retrospective: bool = False,
+        reranker: Reranker | None = None,
     ) -> None:
         self.snapshot = snapshot
         self.method = method
+        if reranker is not None and (reranker.snapshot is not snapshot or scorer is not None):
+            raise ValueError("Reranker requires its own snapshot and the transfer engine")
+        self.reranker = reranker
         self.scorer = scorer
         self.generative_allowed = generative_allowed
         self.retrospective = retrospective and snapshot.manifest.kind == "research"
@@ -305,9 +310,15 @@ class Engine:
         self, state: RequestState, aspect: Aspect, policy: SelectionPolicy, limit: int | None
     ) -> AspectPredictions:
         if self.scorer is None:
-            ranked = rank_predictions(state, aspect, limit)
+            neural = (
+                self.reranker.score(aspect, state.query_vector, state.excluded)
+                if self.reranker is not None
+                else None
+            )
+            ranked = rank_predictions(state, aspect, limit, neural=neural)
             return AspectPredictions(
                 aspect=aspect,
+                mlp_head=neural.key if neural is not None else None,
                 outcome=AspectOutcome.PREDICTED if ranked else AspectOutcome.NO_CANDIDATES,
                 predictions=ranked,
             )

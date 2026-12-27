@@ -211,8 +211,8 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
     @mcp.tool(
         name="predict_functions",
         title="Predict protein functions",
-        description="Rank GO terms for a protein from sequence similarity and shared GO "
-        "annotations. The response includes supporting proteins, known annotations and "
+        description="Rank neighbor-supported GO terms using label transfer and a ProtT5 "
+        "MLP. The response includes supporting proteins, known annotations and "
         "their evidence. Optional GO IDs are user assumptions for this analysis only. "
         "Predictions are rate limited. Scores indicate ranking priority and require "
         "experimental verification.",
@@ -247,7 +247,7 @@ def register_tools(mcp: FastMCP, service: ProtLoomService) -> None:
         name="compare_predictions",
         title="Compare protein function predictions",
         description="Recompute predictions after adding assumed GO terms and compare with the "
-        "baseline using the same protein, snapshot and settings. Runs the model twice; use "
+        "baseline. Assumptions affect transfer and filtering. The MLP stays fixed. Use "
         "only when the user explicitly asks how added knowledge changes the ranking.",
         annotations=_READ_ONLY,
         app=_UI,

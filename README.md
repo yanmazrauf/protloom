@@ -1,10 +1,11 @@
 # ProtLoom
 
 ProtLoom ranks [Gene Ontology (GO)](https://geneontology.org/) terms that
-may be missing from a protein's annotations. It uses experimental
-evidence from proteins with similar ProtT5 embeddings. When the query
-already has annotations in the requested GO aspect, ProtLoom also looks
-for proteins that share informative GO terms.
+may be missing from a protein's annotations. It finds candidate terms in
+the experimental annotations of similar proteins, then ranks them using
+**25% neighbor support and 75% neural score**. A multilayer perceptron
+(MLP) estimates the neural score from the query's ProtT5 embedding.
+Only terms with reference support enter the ranking.
 
 The service returns separate rankings for **molecular function** (MF),
 **biological process** (BP) and **cellular component** (CC). Each prediction
@@ -17,7 +18,7 @@ the resulting rankings. Recorded annotations remain distinct from assumptions.
 
 ## How ProtLoom works
 
-![ProtLoom uses a reference snapshot to transfer labels by sequence and shared annotations.](docs/protloom-architecture.svg)
+![From protein query and Swiss-Prot records to two retrieval paths, sequence-held-out MLP inference and GO rankings.](docs/protloom-architecture.svg)
 
 ### Inputs and reference data
 
@@ -35,6 +36,7 @@ mapping between a protein, its sequence vector and its annotation rows.
 | ProtT5 protein embeddings | FAISS index of normalized vectors | Retrieve neighbors by exact cosine similarity. |
 | GO ontology | Terms, relations and sparse protein–term matrices | Propagate labels along `is_a` and `part_of` relations and exclude terms implied by known annotations. |
 | Reference statistics | Annotation counts and taxonomic constraints | Weight shared terms by information content and filter incompatible predictions where constraints are available. |
+| [Swiss-Prot classifiers](deployment/model-manifest.json) | MLP weights, standardization statistics and GO output IDs per aspect | Score the query with a model trained without its sequence. |
 
 ### From evidence to a ranking
 
@@ -51,55 +53,79 @@ GO aspect separately.
   known terms across all three aspects, weighted by their information
   content with [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4).
 
-Each vote is the fraction of neighbor weight supporting a term. ProtLoom
-averages the available votes and removes known terms, roots and incompatible
-predictions. The scores are uncalibrated. The [method guide](docs/method.md)
-gives the equations and filtering rules.
+For each term, the transfer score is the mean of the available votes.
+ProtLoom filters out known, negated and incompatible terms and excludes
+GO roots. The MLP assigns scores to terms in its vocabulary. Each ancestor
+inherits the highest score among itself and its descendants. An eligible
+term outside the model vocabulary keeps only its weighted transfer contribution.
+
+For example, a sequence vote of 0.60 and an annotation vote of 0.20 give
+transfer support of 0.40. An MLP score of 0.80 yields a final score of
+**0.70**. Supporting proteins explain the transfer vote. The final score
+is an uncalibrated ranking statistic. See the [equations](docs/method.md).
+
+### Models used by the service
+
+The hosted service uses UniProtKB/Swiss-Prot **2026_04**. For each aspect,
+one model uses all eligible rows and five models each omit a different
+group of sequences. If a query sequence contributed labels in that aspect,
+ProtLoom selects the model that excluded its group. Identical sequences
+share a group even when their accessions differ. Otherwise the full model
+applies. All 18 models run on CPU using stored embeddings.
+
+| Full model | Training proteins | GO outputs |
+| --- | ---: | ---: |
+| Molecular function | 33,340 | 6,665 |
+| Biological process | 24,591 | 13,569 |
+| Cellular component | 30,288 | 2,295 |
+
+The [training manifest](deployment/model-manifest.json) records the exact
+reference, encoder, per-model counts and checksums. Each response identifies
+the model bundle and the classifier used for each aspect.
 
 ## Evaluation
 
-### Does an MLP improve ProtLoom?
+### Does neural reranking improve label transfer?
 
 We held out **4,471 proteins from six additional species** for the
-[MLP study](benchmarks/fusion). None of those species contributed labels
-to the four-species reference. We compared ProtLoom, a supervised ProtT5
-multilayer perceptron (MLP) and a reranker. The reranker retains only terms
-supported by ProtLoom neighbors, then combines 25% transfer support with
-75% neural score. We selected this weight on 437 separate proteins.
+[CAFA5 study](benchmarks/fusion). None of those species contributed labels
+to the four-species reference. We compared transfer alone, an MLP alone
+and the complete ProtLoom ranking. We selected the 75% MLP weight on 437
+separate proteins. Each query pairs one protein with one GO aspect.
 
 Each cell reports **Fmax / MAP**. Fmax summarizes precision and recall at
 the best threshold within an aspect. Mean average precision (MAP) rewards
 ranking new terms early. The overall row weights all nine combinations of
 knowledge level and GO aspect equally.
 
-| Prior knowledge | Queries | ProtLoom | MLP | Reranker |
+| Prior knowledge | Queries | Transfer | MLP | ProtLoom |
 | --- | ---: | ---: | ---: | ---: |
 | None (NK) | 764 | 0.471 / 0.493 | 0.492 / 0.514 | 0.495 / 0.520 |
 | Other aspects only (LK) | 765 | 0.500 / 0.540 | 0.516 / 0.551 | 0.516 / 0.559 |
 | Same aspect (PK) | 4,242 | 0.217 / 0.256 | 0.220 / 0.253 | 0.224 / 0.260 |
 | **Overall** | **5,771** | **0.396 / 0.430** | **0.409 / 0.439** | **0.412 / 0.446** |
 
-The reranker improved overall MAP by **0.0166** over ProtLoom and
+ProtLoom improved overall MAP by **0.0166** over transfer and
 **0.0073** over the MLP. Both adjusted 97.5% intervals excluded zero.
 Allowing the network to add terms without neighbor support raised MAP by
 a further 0.0007. The supported ranking retains an evidence trail for
 each candidate. It does not explain the neural part of the score.
-Recall at 20 rose from 54.8% for ProtLoom to 56.7% for the reranker.
+Recall at 20 rose from 54.8% for transfer to 56.7% for ProtLoom.
 
-Median CPU scoring time was 16.9 ms for ProtLoom, 1.4 ms for the MLP and
-20.0 ms for the reranker with cached embeddings. Training the three MLPs
+Median CPU scoring time was 16.9 ms for transfer, 1.4 ms for the MLP and
+20.0 ms for ProtLoom with cached embeddings. Training the three MLPs
 took 531 seconds. The [report](benchmarks/fusion) covers memory, first
 queries, subgroup results and the evaluation protocol.
 
-**Method choice.** The reranker is the preferred research method for
-balanced ranking accuracy with supporting evidence. The hosted service
-continues to use label transfer. The measured advantage varied by species,
-and the fitted weights belong to the historical research reference.
-The earlier test also showed a loss for same-aspect predictions.
+**Scope.** These results measure the ranking method on a historical
+reference. The service uses independently fitted Swiss-Prot weights.
+Its accuracy and end-to-end latency require separate evaluation. Gains
+varied by species, and the earlier cohort showed a loss for same-aspect
+predictions.
 
 ### How the retrieval rule changed
 
-The [retrieval study](benchmarks/transfer) compared the current rule
+The [retrieval study](benchmarks/transfer) compared the transfer component
 with its predecessor on 50,993 reference vectors. All study proteins
 and exact copies were excluded before fitting classifiers and indices.
 
@@ -110,12 +136,12 @@ after screening against earlier targets. Only two queries concerned
 molecular function. We therefore evaluated biological process and cellular
 component on 459 queries from 392 proteins, mostly mouse and human.
 
-| Prior knowledge | Queries | Previous rule | ProtLoom | ProtT5 MLP |
+| Prior knowledge | Queries | Previous rule | Transfer | ProtT5 MLP |
 | --- | ---: | ---: | ---: | ---: |
 | None (NK) | 193 | 0.422 / 0.447 | **0.442 / 0.467** | 0.465 / 0.478 |
 | Other aspects only (LK) | 266 | 0.532 / 0.563 | **0.527 / 0.565** | 0.539 / 0.561 |
 
-For NK, ProtLoom improved MAP over the previous rule by **0.020**
+For NK, transfer improved MAP over the previous rule by **0.020**
 (adjusted interval +0.007 to +0.035). For LK, the difference was
 +0.002 (−0.013 to +0.019) and Fmax decreased by 0.005. The MLP had
 higher Fmax in both groups. Neither MAP comparison with the MLP
@@ -126,7 +152,7 @@ established a clear advantage for either method.
 The original 819 test proteins motivated the revision. These results
 describe the change across all three GO aspects on that familiar cohort.
 
-| Prior knowledge | Queries | Previous rule | ProtLoom | ProtT5 MLP |
+| Prior knowledge | Queries | Previous rule | Transfer | ProtT5 MLP |
 | --- | ---: | ---: | ---: | ---: |
 | None (NK) | 307 | 0.515 / 0.543 | **0.532 / 0.562** | 0.538 / 0.565 |
 | Other aspects only (LK) | 340 | 0.504 / 0.517 | **0.509 / 0.557** | 0.515 / 0.548 |
@@ -134,7 +160,7 @@ describe the change across all three GO aspects on that familiar cohort.
 
 The largest LK gain came from molecular function, where MAP rose from
 0.470 to 0.574. The additional cohort was too small in that aspect to
-verify this result. ProtLoom retained the same PK scores on every query.
+verify this result. Transfer retained the same PK scores on every query.
 The contribution of shared annotations on PK was +0.026 MAP relative
 to the sequence vote alone.
 
@@ -143,7 +169,7 @@ candidate coverage, uncertainty and reproduction steps. Both cohorts use
 the same historical release and allow nonidentical reference homologs.
 The [earlier external comparison](benchmarks/comparison) covers ProteInfer,
 ESM–GRU, INGA and other methods. The [TabICL study](benchmarks/ablation)
-documents the decision to use CPU label transfer. Those studies evaluated
+documents the choice of transfer over TabICL. Those studies evaluated
 the earlier rule with different reference exclusions.
 
 ## Use ProtLoom
@@ -167,6 +193,7 @@ Local deployments can also accept a sequence in plain text or FASTA format.
 
 ## Repository
 
+- [MLP training](src/protloom/training.py) and [model selection and inference](src/protloom/mlp.py)
 - [Prediction engine](src/protloom/engine), [reference data](src/protloom/data) and [method settings](configs/method.toml)
 - [Study design and software checks](docs/evaluation.md), [experiments](research) and [tests](tests)
 - [MCP service](src/protloom/mcp), [analysis view](ui) and [deployment](deployment)

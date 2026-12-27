@@ -26,15 +26,15 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 
 ## Scripted path (Windows)
 
-`-Only` selects stages by name (`test, setup, models, data, smoke, publish, research,
+`-Only` selects stages by name (`test, setup, models, data, train-mlp, smoke, publish, research,
 pilot, structures, evidence-pilot, deploy`). The `test` stage runs locally. Modal stages
 require `-ConfirmBudget`.
 
-`deployment/cloud.ps1` runs `test`, `setup`, `models` and `data` by default.
+`deployment/cloud.ps1` runs `test`, `setup` and `data` by default.
 A failed check stops the run. Both `test` and `deploy` build a fresh UI bundle.
 The browser tests require Chrome. Review
-`data/cloud/build-snapshot.json`, then select `-Only "smoke,publish" -PublishSnapshot <id>`
-to smoke-test that candidate and publish it after the test passes. For an already verified
+`data/cloud/build-snapshot.json`, then select `-Only "train-mlp,smoke,publish" -PublishSnapshot <id>`
+to train, check and publish the candidate. Omit `train-mlp` for a completed bundle. For an already verified
 candidate, use `-Only publish -PublishSnapshot <id>`. Run research, pilot and deploy as
 explicitly selected stages. The script records the steps in `data/cloud/run-*.log`.
 
@@ -56,8 +56,8 @@ your password manager. Private MCP clients send it as an `Authorization: Bearer`
 
 ```powershell
 uv run modal run deployment/modal_operations.py --action readiness
-uv run modal run deployment/modal_operations.py --action download-models --confirm-budget
 uv run modal run deployment/modal_operations.py --action build-snapshot --subset yeast --confirm-budget
+uv run modal run deployment/modal_operations.py --action train-mlp --snapshot-id <id-from-build> --confirm-budget
 uv run modal run deployment/modal_operations.py --action smoke --snapshot-id <id-from-build> --confirm-budget
 uv run modal run deployment/modal_operations.py --action publish --snapshot-id <id-from-build>
 ```
@@ -74,6 +74,18 @@ the volume. Redeploy the serving app to pick up the published snapshot immediate
 When replacing an active snapshot that has taxonomy constraints, stage the matching
 taxonomy source bundle beside the new GO ontology before building. The publish step
 requires the replacement to retain taxonomy constraints.
+
+The training job uses one L4 with a 30-minute limit. It checks the snapshot,
+fits and verifies 18 classifiers, then commits the completed bundle under
+`/data/models/fusion/<snapshot-id>/<snapshot-manifest-sha256>/`. A second
+run cannot replace a completed bundle. Keep the matching manifest in
+[`deployment/model-manifest.json`](../deployment/model-manifest.json) with LF
+line endings. Publishing verifies each classifier before changing the pointer.
+The optional `models` stage downloads the encoder and research checkpoint.
+
+After deployment, check `/readyz` for `model_ready` and compare `model_bundle`
+with the SHA-256 of the classifier manifest. Exercise a prediction to check
+the actual weights. A rollback also needs a matching model bundle.
 
 ### Optional evidence research
 
@@ -183,7 +195,7 @@ To restore bearer-token access, deploy with the public-release flag unset.
 | Failed sync/build | Nothing to undo: staging is discarded and the pointer is untouched. Read the job log. |
 | Credits exhausted / limit hit | Set `PROTLOOM_PREDICTION_ENABLED=0` in the secret and redeploy, or `uv run modal app stop protloom`. Tools then return `capacity_exhausted` without calling the worker. |
 | UniProt/QuickGO down | Automatic: snapshot annotations are shown with a stale warning. "Unavailable" is never shown as "no annotations". |
-| Model failure / OOM | Tools return `model_unavailable`; there is no fallback model. Check the worker logs and memory, and lower `model.batch_size` or `n_estimators` in a new config only after validation. |
+| Model failure / OOM | Check worker memory, the snapshot digest and all classifier checksums. Missing or incompatible models return `not_ready`. |
 | Embedding/data mismatch | `run_prediction` refuses to encode sequences unless the snapshot records a verified ProtT5 compatibility check. Rebuild or re-check (`providers.prott5 compat`). |
 | Disable everything | `uv run modal app stop protloom`. No schedules exist to disable. |
 
@@ -254,11 +266,19 @@ uv run python -m protloom.data.preparation download --dest data/sources --subset
 uv run python -m protloom.data.preparation files --root data/local-reference --sources data/sources --publish
 ```
 
+Train once for this local snapshot, or use a previously verified matching
+bundle. The training step uses PyTorch. Inference uses the core dependencies.
+
+```powershell
+uv run --extra model python -m protloom.training data/local-reference data/models
+```
+
 Set the reference root to the directory containing the snapshot's `active_version.json`.
 Keep live lookups off to use the pinned reference throughout the session.
 
 ```powershell
 $env:PROTLOOM_REFERENCE_ROOT = "data/local-reference"
+$env:PROTLOOM_MODEL_DIR = "data/models"
 $env:PROTLOOM_LIVE_PROVIDERS = "0"
 $env:PROTLOOM_PREDICTION_ENABLED = "1"
 uv run python -m protloom.mcp.server

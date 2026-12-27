@@ -17,7 +17,7 @@
 
 param(
     [switch]$ConfirmBudget,
-    [string[]]$Only = @("test", "setup", "models", "data"),
+    [string[]]$Only = @("test", "setup", "data"),
     [ValidateSet("yeast", "human", "full", "swissprot")][string]$Subset = "yeast",
     [ValidatePattern('^\d{4}-\d{2}-\d{2}$')][string]$ResearchCutoff = "2022-01-01",
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_.-]*$')][string]$PublishSnapshot
@@ -71,7 +71,7 @@ function Set-RuntimeSecret([bool]$EnablePrediction) {
 }
 
 $LocalStages    = @("test")
-$MeteredStages  = @("setup", "models", "data", "smoke", "publish", "research", "pilot",
+$MeteredStages  = @("setup", "models", "data", "train-mlp", "smoke", "publish", "research", "pilot",
                     "structures", "evidence-pilot", "deploy")
 $AllStages      = $LocalStages + $MeteredStages
 
@@ -91,8 +91,8 @@ if ($unknown) {
 }
 
 $selected = @($AllStages | Where-Object { $Only -contains $_ })
-if (($selected -contains "publish") -and -not $PublishSnapshot) {
-    throw "Pass -PublishSnapshot with the validated snapshot ID when selecting publish."
+if (($selected -contains "publish" -or $selected -contains "train-mlp") -and -not $PublishSnapshot) {
+    throw "Pass -PublishSnapshot with the validated snapshot ID for train-mlp or publish."
 }
 $metered = $selected | Where-Object { $MeteredStages -contains $_ }
 Write-Log ("Stages: " + ($selected -join ", "))
@@ -140,6 +140,9 @@ if ($selected -contains "models")   { Invoke-Modal "download-models" "--action d
 if ($selected -contains "data")     { Invoke-Modal "build-snapshot" ("--action build-snapshot --subset " + $Subset) }
 if ($selected -contains "data" -and $selected -notcontains "publish") {
     Write-Log "Snapshot staged. Verify build-snapshot.json and select publish explicitly before continuing."
+}
+if ($selected -contains "train-mlp") {
+    Invoke-Modal "train-mlp" ("--action train-mlp --snapshot-id " + $PublishSnapshot)
 }
 if ($selected -contains "smoke") {
     $smokeArguments = "--action smoke"

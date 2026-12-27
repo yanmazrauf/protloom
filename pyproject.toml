@@ -1,7 +1,7 @@
 [project]
 name = "protloom"
 version = "0.1.0"
-description = "Protein function prediction by sequence and annotation similarity"
+description = "Protein function prediction by GO label transfer and ProtT5 neural reranking"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Optional ProtT5 sequence encoding and the TabICL research comparator.
+# Offline MLP training, optional ProtT5 encoding and the TabICL comparator.
 model = [
   "tabicl>=2.2,<2.3",
   "torch>=2.15,<3",

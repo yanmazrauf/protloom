@@ -24,6 +24,7 @@ def load_modal_module(path):
 def test_costly_actions_require_explicit_budget_confirmation():
     modal_operations = load_modal_module(OPERATIONS)
     assert {
+        "train-mlp",
         "download-models",
         "build-snapshot",
         "build-research",
@@ -58,6 +59,17 @@ def test_build_snapshot_only_stages(tmp_path, monkeypatch):
     operate = operations.operate.local
     assert operate("build-snapshot", snapshot_id="candidate")["published"] is False
     assert published == [] and len(commits) == 1
+    from protloom import mlp
+
+    monkeypatch.setattr(
+        snapshots,
+        "Snapshot",
+        lambda *a, **kw: SimpleNamespace(close=lambda: None, id="candidate", path=tmp_path),
+    )
+    with pytest.raises(FileNotFoundError):
+        operate("publish", snapshot_id="candidate")
+    assert not published
+    monkeypatch.setattr(mlp, "Reranker", lambda *_: SimpleNamespace(models={}))
     assert operate("publish", snapshot_id="candidate") == {"active": "candidate"}
     assert published == ["candidate"] and len(commits) == 2
 
@@ -94,6 +106,6 @@ def test_cloud_script_stage_lists_cover_every_gate():
     gated = set(re.findall(r'\$selected -contains "([a-z-]+)"', source))
     assert gated == local | metered, gated.symmetric_difference(local | metered)
     assert not (local & metered)  # a stage is local or metered, never both
-    assert defaults == {"test", "setup", "models", "data"}
+    assert defaults == {"test", "setup", "data"}
     # Local-only runs must not be refused for budget reasons.
     assert "$metered -and -not $ConfirmBudget" in source

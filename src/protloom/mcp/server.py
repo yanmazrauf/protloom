@@ -36,8 +36,8 @@ UI_HTML = Path(__file__).parent / "static" / "analysis.html"
 PUBLIC_DOCS = Path(__file__).parent / "public"
 
 INSTRUCTIONS = (
-    "ProtLoom ranks additional Gene Ontology terms using ProtT5 sequence similarity and "
-    "overlap with known annotations. Recorded terms appear separately from predictions. "
+    "ProtLoom ranks additional Gene Ontology terms with 25% neighbor support and 75% "
+    "ProtT5 MLP score. Supporting proteins explain the neighbor vote only. "
     "Lead with the answer to the user's question in everyday language. Explain whether the "
     "prediction describes molecular activity, a biological process, or cellular location. "
     "Use term names first and keep identifiers and scores for details. Attribute any "
@@ -96,7 +96,10 @@ def create_server(service: ProtLoomService, settings: RuntimeSettings) -> FastMC
     @mcp.custom_route("/readyz", methods=["GET"])
     async def readyz(_: Request) -> JSONResponse:
         state = service.readiness()
-        return JSONResponse(state, status_code=200 if state["snapshot_ready"] else 503)
+        ready = state["snapshot_ready"] and (
+            not state["prediction_enabled"] or state["model_ready"]
+        )
+        return JSONResponse(state, status_code=200 if ready else 503)
 
     if settings.public_serving:
 

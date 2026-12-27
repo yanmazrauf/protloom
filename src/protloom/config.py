@@ -136,7 +136,7 @@ class MethodConfig(_Frozen):
             return cls.model_validate(tomllib.load(handle))
 
     def transfer_fingerprint(self) -> str:
-        """Settings that affect the production label-transfer rule."""
+        """Settings that affect the transfer component."""
         settings = {
             "neighbors": self.candidates.neighbors,
             "temperature": TRANSFER_TEMPERATURE,

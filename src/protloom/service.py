@@ -19,6 +19,7 @@ from typing import Literal
 from protloom.config import Environment, MethodConfig, RuntimeSettings
 from protloom.data.snapshots import Snapshot, SnapshotRegistry
 from protloom.inference import KnownTermIn, PredictionBackend, PredictionRequest, snapshot_versions
+from protloom.mlp import MODEL_NAME, ModelError, Reranker
 from protloom.ontology import (
     EVIDENCE_RELIABILITY,
     EvidenceGroup,
@@ -117,7 +118,19 @@ class ProtLoomService:
 
     def readiness(self) -> dict[str, object]:
         snapshot = self._snapshot()
+        digest = None
+        fixture = snapshot is not None and snapshot.manifest.kind == "synthetic_fixture"
+        if snapshot and not fixture and self.settings.model_dir:
+            try:
+                bundle = Reranker(snapshot, self.settings.model_dir)
+                if all((bundle.folder / f"{key}.npz").is_file() for key in bundle.models):
+                    digest = bundle.digest
+            except (ModelError, OSError, ValueError, KeyError):
+                log.warning("Missing or invalid model bundle for %s", snapshot.id)
         return {
+            "model_ready": fixture or digest is not None,
+            "model": MODEL_NAME if digest else None,
+            "model_bundle": digest,
             "snapshot_ready": snapshot is not None,
             "snapshot_id": snapshot.id if snapshot else None,
             "snapshot_kind": snapshot.manifest.kind if snapshot else None,

@@ -2,13 +2,15 @@
 
 ## Study design
 
-The [MLP study](../benchmarks/fusion) compares the deployed retrieval rule,
+The [MLP study](../benchmarks/fusion) compares the transfer component,
 a supervised classifier and an evidence-preserving reranker on six held-out
 species. It uses the same four-species reference as the retrieval study.
-The model weights are research artifacts. The hosted service uses label
-transfer alone.
+The hosted service uses the same combination rule with [separately fitted
+Swiss-Prot classifiers](../deployment/model-manifest.json). Export checks
+test numerical agreement and routing checks test sequence exclusion.
+Neither estimates accuracy on new data.
 
-The [retrieval study](../benchmarks/transfer) tests the current method against
+The [retrieval study](../benchmarks/transfer) tests the transfer component against
 its predecessor and a newly fitted MLP. A separate reserve of previously
 unused proteins evaluates transfer in biological process and cellular
 component. The original test set provides a descriptive comparison.
@@ -19,7 +21,7 @@ methods. All 819 test proteins and their exact sequence matches are absent
 from the local reference. External methods have separate training histories.
 
 The [TabICL comparison](../benchmarks/ablation) was the basis for selecting
-the current production method. It separates protein-level selection and test
+label transfer for candidate retrieval. It separates protein-level selection and test
 sets and evaluates each GO aspect at three levels of prior knowledge.
 The two implementations run in separate processes on matched inputs.
 Both studies use the same test queries. Their exclusion policies differ.

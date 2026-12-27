@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from protloom.config import MethodConfig
 from protloom.data.snapshots import Snapshot, SnapshotError, SnapshotRegistry
 from protloom.engine.knowledge import KnownTerm
+from protloom.mlp import MODEL_NAME, ModelError, Reranker
 from protloom.ontology import Aspect
 from protloom.schemas import AspectPredictions, ChannelReport, Status, Versions, sequence_sha256
 
@@ -66,18 +67,24 @@ class Encoder(Protocol):
 
 
 def snapshot_versions(
-    snapshot: Snapshot, method: MethodConfig | None = None, model: str | None = None
+    snapshot: Snapshot, method: MethodConfig | None = None, reranker: Reranker | None = None
 ) -> Versions:
     m = snapshot.manifest
+    fingerprint = method.transfer_fingerprint() if method else None
     return Versions(
         snapshot_id=m.snapshot_id,
         snapshot_cutoff=m.cutoff,
         snapshot_created_at=m.created_at,
         uniprot_release=m.build_parameters.get("uniprot_release"),
         snapshot_kind=m.kind,
-        method_fingerprint=method.transfer_fingerprint() if method else None,
-        selection_policy="label_transfer" if method else None,
-        model=model,
+        method_fingerprint=reranker.fingerprint(fingerprint)
+        if reranker and fingerprint
+        else fingerprint,
+        model_bundle=reranker.digest if reranker else None,
+        selection_policy="supported_reranking"
+        if reranker
+        else ("label_transfer" if method else None),
+        model=MODEL_NAME if reranker else ("ProtLoom:label-transfer" if method else None),
         encoder=m.encoder.fingerprint,
     )
 
@@ -85,7 +92,7 @@ def snapshot_versions(
 def model_backend(
     registry: SnapshotRegistry, method: MethodConfig, model_dir: Path | None
 ) -> PredictionBackend:
-    """Stored embeddings need no model. Load ProtT5 only for novel sequences."""
+    """Reuse the snapshot-specific classifiers. Load ProtT5 only for novel sequences."""
     from protloom.providers.prott5 import ProtT5Encoder
 
     model_lock = Lock()
@@ -101,7 +108,11 @@ def model_backend(
 
     def predict(request: PredictionRequest) -> PredictionResponse:
         return run_prediction(
-            request, registry, method, get_encoder if model_dir is not None else None
+            request,
+            registry,
+            method,
+            get_encoder if model_dir is not None else None,
+            model_dir=model_dir,
         )
 
     return predict
@@ -137,6 +148,8 @@ def run_prediction(
     registry: SnapshotRegistry,
     method: MethodConfig,
     encoder_factory: Callable[[], Encoder] | None = None,
+    *,
+    model_dir: Path | None = None,
 ) -> PredictionResponse:
     """Execute a prediction on the worker (or in-process locally)."""
     from protloom.engine.pipeline import Engine, EngineQuery
@@ -155,24 +168,40 @@ def run_prediction(
     except UnsupportedSequenceError as exc:
         return PredictionResponse(status=Status.UNSUPPORTED_SEQUENCE, message=str(exc))
     embed_ms = (time.perf_counter() - start) * 1000
-    engine = Engine(snapshot, method, generative_allowed=request.generative_allowed)
-    result = engine.predict(
-        EngineQuery(
-            vector=vector,
-            sequence=request.sequence,
-            aspects=request.aspects,
-            known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
-            negated=frozenset(request.negated),
-            accession=request.accession,
-            taxon_id=request.taxon_id,
-            limit=request.limit,
-            generative_enrichment=request.generative_enrichment,
+    try:
+        reranker = None
+        if snapshot.manifest.kind != "synthetic_fixture" or model_dir is not None:
+            if model_dir is None:
+                raise ModelError("Missing model directory")
+            key = ("mlp", model_dir)
+            cached = snapshot.artifact_cache.get(key)
+            if not isinstance(cached, Reranker):
+                cached = Reranker(snapshot, model_dir)
+                snapshot.artifact_cache[key] = cached
+            reranker = cached
+        engine = Engine(
+            snapshot, method, reranker=reranker, generative_allowed=request.generative_allowed
         )
-    )
+        result = engine.predict(
+            EngineQuery(
+                vector=vector,
+                sequence=request.sequence,
+                aspects=request.aspects,
+                known=[KnownTerm(k.go_id, k.reliability) for k in request.known],
+                negated=frozenset(request.negated),
+                accession=request.accession,
+                taxon_id=request.taxon_id,
+                limit=request.limit,
+                generative_enrichment=request.generative_enrichment,
+            )
+        )
+    except (OSError, ModelError, KeyError, ValueError) as exc:
+        log.error("Prediction unavailable for %s: %s", snapshot.id, type(exc).__name__)
+        return PredictionResponse(status=Status.NOT_READY, message="Prediction model unavailable.")
     return PredictionResponse(
         status=Status.OK,
         aspects=result.aspects,
-        versions=snapshot_versions(snapshot, method, "ProtLoom:label-transfer"),
+        versions=snapshot_versions(snapshot, method, reranker),
         timing_ms={"embedding": embed_ms, **result.timing_ms},
         embedding=embedding,
         channels=result.channels,

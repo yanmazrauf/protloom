@@ -5,7 +5,6 @@ import json
 import time
 
 import numpy as np
-from scipy.special import expit
 
 from benchmarks.fusion.select import blend
 from benchmarks.fusion.train import DEST, ROOT, SNAPSHOT, peak_mib
@@ -14,15 +13,8 @@ from protloom.config import MethodConfig
 from protloom.data.snapshots import Snapshot, sha256_file
 from protloom.engine.knowledge import visible_from_terms
 from protloom.engine.request import RequestState
+from protloom.mlp import forward, propagation_edges
 from protloom.ontology import Aspect, Ontology
-
-
-def forward(model, vector):
-    x = (vector - model["mean"]) / model["sd"]
-    h = model["0.weight"] @ x + model["0.bias"]
-    h = (h - h.mean()) / np.sqrt(h.var() + 1e-5)
-    h = np.maximum(0, h * model["1.weight"] + model["1.bias"])
-    return expit(model["4.weight"] @ h + model["4.bias"])
 
 
 class Predictor:
@@ -50,13 +42,7 @@ class Predictor:
                 self.cols[a] = cols
                 if method != "protloom":
                     self.models[a] = {k: f[k] for k in f.files if k != "terms"}
-                    edges = [
-                        (j, cols[parent])
-                        for t, j in cols.items()
-                        for parent in self.graph.ancestors(t)
-                        if parent in cols
-                    ]
-                    self.edges[a] = np.asarray(edges).T
+                    self.edges[a] = propagation_edges(self.graph, cols)
 
     def scores(self, c, vector):
         a = Aspect(c["aspect"])

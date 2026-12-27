@@ -10,6 +10,7 @@ from protloom.data.vectors import Neighbors
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
 from protloom.engine.request import RequestState
+from protloom.mlp import MLP_WEIGHT, Scores
 from protloom.ontology import Aspect, Ontology
 from protloom.schemas import (
     OPTIONAL_SOURCES,
@@ -50,6 +51,8 @@ def rank_predictions(
     candidates: list[Candidate] | None = None,
     raw: np.ndarray | None = None,
     inputs: PairInputs | None = None,
+    *,
+    neural: Scores | None = None,
 ) -> list[Prediction]:
     snap = state.snapshot
     candidates = list(candidates or [])
@@ -92,13 +95,20 @@ def rank_predictions(
         for c in candidates
         if state.taxon_id is None or state.taxon_decision(c.go_id, state.taxon_id) != "incompatible"
     }
-    propagated_model = (
-        propagate_scores(snap.ontology, model) if raw_by_go else {t: (0.0, False) for t in model}
-    )
-    final = {
-        t: ((score + votes.get(t, 0.0)) / components, inherited)
-        for t, (score, inherited) in propagated_model.items()
-    }
+    propagated_model = propagate_scores(snap.ontology, model) if raw_by_go else {}
+    raw_scores = {t: (model[t] + votes.get(t, 0.0)) / components for t in model}
+    final = {t: (v, False) for t, v in raw_scores.items()}
+    if neural is not None:
+        # Only supported terms enter the neural ranking, before the output limit.
+        for t in model:
+            base = (1 - MLP_WEIGHT) * round(raw_scores[t], 6)
+            direct = neural.raw.get(t, 0.0)
+            inherited = neural.propagated.get(t, 0.0)
+            raw_scores[t] = base + MLP_WEIGHT * direct
+            final[t] = (base + MLP_WEIGHT * inherited, inherited > direct)
+    elif raw_by_go:
+        for t, (score, lifted) in propagated_model.items():
+            final[t] = ((score + votes.get(t, 0.0)) / components, lifted)
     order = sorted(
         (i for i, candidate in enumerate(candidates) if candidate.go_id in final),
         key=lambda i: (-final[candidates[i].go_id][0], candidates[i].go_id),
@@ -112,15 +122,18 @@ def rank_predictions(
         cand = candidates[i]
         score, propagated = final[cand.go_id]
         proto = inputs.proto_cos[i] if inputs is not None and i < len(inputs.proto_cos) else np.nan
-        vote = votes.get(cand.go_id, 0.0)
+        term = cand.go_id
+        mlp = neural.propagated.get(term) if neural is not None else None
         predictions.append(
             Prediction(
                 go_id=cand.go_id,
                 name=names.get(cand.go_id, cand.go_id),
                 aspect=snap.term_aspect[cand.col],
                 score=round(score, 6),
-                raw_score=round((model[cand.go_id] + vote) / components, 6),
-                tabicl_score=round(propagated_model[cand.go_id][0], 6) if raw_by_go else None,
+                raw_score=round(raw_scores[term], 6),
+                transfer_score=round(votes[term] / components, 6) if neural is not None else None,
+                mlp_score=round(mlp, 6) if mlp is not None else None,
+                tabicl_score=round(propagated_model[term][0], 6) if raw_by_go else None,
                 neighbor_score=round(sequence.get(cand.go_id, 0.0), 6) if sequence else None,
                 annotation_score=round(annotation.get(cand.go_id, 0.0), 6) if annotation else None,
                 propagated=propagated,
@@ -152,7 +165,9 @@ def rank_predictions(
                 limitations=[
                     LIMITATIONS
                     if raw_by_go
-                    else "Label transfer score. Requires experimental verification."
+                    else "No trained output for this term. Neural contribution is zero."
+                    if neural is not None and mlp is None
+                    else "Uncalibrated ranking score. Requires experimental verification."
                 ],
             )
         )

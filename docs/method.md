@@ -2,8 +2,8 @@
 
 ProtLoom transfers experimentally supported Gene Ontology terms from two
 sets of reference proteins. Each query uses one [snapshot](runbook.md) and
-one [configuration](../configs/method.toml). Scoring requires neither
-target-specific training nor a tabular classifier.
+one [configuration](../configs/method.toml). An aspect-specific multilayer
+perceptron (MLP) reranks the terms supported by those proteins.
 
 ## Evidence available at prediction time
 
@@ -72,13 +72,13 @@ For partial knowledge (PK), retain two sources of evidence.
   exclude query matches. Terms absent from the reference vocabulary are
   omitted. A zero denominator gives zero overlap.
 
-## Final ranking
+## Transfer support
 
 Let $A$ contain the channels with positive total weight for a given query
 and GO aspect. The score for a term in the union of their labels is
 
 $$
-S(q,t) = \frac{1}{|A|} \sum_{a \in A} V_a(q,t).
+T(q,t) = \frac{1}{|A|} \sum_{a \in A} V_a(q,t).
 $$
 
 Adding the first assumption in an unannotated aspect switches that aspect
@@ -87,32 +87,69 @@ of sequence neighbors and new annotation support.
 
 A channel that supports other terms but has no vote for $t$ contributes
 zero. If a channel has no eligible matches it drops out of the entire
-ranking. With no visible annotations, only sequence similarity contributes.
+transfer calculation. Without visible annotations the sequence vote determines transfer.
 If neither channel supplies eligible terms, the engine returns
 `no_candidates`.
 
 The engine discards roots, known terms, terms that imply an explicit
 negative assertion and terms incompatible with the query taxon when
 constraints are available. A term needs at least one eligible reference
-positive. Scores descend with ties resolved by GO identifier. The response
-includes `neighbor_score` for sequence support and `annotation_score` for
-shared annotations. A missing channel is null. The two channels can share
-proteins. Their mean is uncalibrated.
+positive. The response reports the two votes as `neighbor_score` and
+`annotation_score`. A missing channel is null. The same reference protein
+can support both votes.
 
-For example, sequence support of 0.6 and annotation support of 0.2 give
-a score of 0.4. With no annotation matches the same sequence evidence
-gives 0.6. The evidence panel lists up to three supporting proteins per
-channel and the evidence codes of annotations that entail the term.
+## Training and model selection
+
+Each aspect has its own training set of reference rows with experimental
+annotations in that aspect. The targets are propagated multi-label
+indicators. Only terms observed in the training rows enter the output
+vocabulary. We standardize the ProtT5 coordinates using those rows and fit
+a 512-unit hidden layer with layer normalization, ReLU and 30% dropout.
+The output layer starts with biases based on smoothed term frequencies.
+We minimize binary cross-entropy with logits for 20 epochs using AdamW,
+a learning rate of 0.001, batches of 256 and seed 0.
+
+For each aspect, we fit one full model and five additional models.
+The integer SHA-256 digest of the normalized amino acid sequence modulo
+five assigns the same fold to every exact copy. Model `BP-2`, for example,
+excludes fold 2 from its training labels, vocabulary and standardization
+statistics. ProtLoom uses that model for a query with a training match in
+fold 2 for BP. It uses `BP-full` when none of the excluded rows contributed
+BP labels. Routing depends on the snapshot, so assumptions leave the
+network and its outputs unchanged. Related nonidentical sequences can
+remain in training.
+
+## Final ranking
+
+Let $p(q,t)$ be the sigmoid output and $D(t)$ the set containing $t$ and
+its descendants under the same GO relations used for label propagation.
+For each eligible term, we compute
+
+$$
+M(q,t) = \max_{u \in D(t)} p(q,u), \qquad
+S(q,t) = 0.25\,T(q,t) + 0.75\,M(q,t).
+$$
+
+The engine computes the maximum over the model vocabulary before
+restricting the ranking to supported terms. If the model has no output
+for an eligible term, `mlp_score` is null and its contribution is zero.
+A missing or incompatible model bundle makes prediction unavailable.
+Scores are uncalibrated. The engine sorts by decreasing score, breaks
+ties by GO identifier and then applies the requested limit.
+
+The response includes `transfer_score`, `mlp_score` and the combined
+`score`. The `raw_score` uses the direct neural output before propagation.
+The evidence panel lists up to three supporting proteins per channel
+and the evidence codes for their annotations. These proteins document
+the transfer vote. They cannot explain the network's internal features.
 
 ## Evaluation and scope
 
-The [retrieval study](../benchmarks/transfer) compares both knowledge
-settings against a supervised MLP. The [earlier comparison](../benchmarks/ablation) measures the cost and
-accuracy of adding TabICLv2. The archived classifier, example selection,
-feature construction and optional evidence experiments remain available
-to research callers. The default engine skips training example selection,
-model fitting and classifier inference. The public worker uses stored
-vectors and requires no GPU.
+The [six-species study](../benchmarks/fusion) evaluated the combined rule
+using a historical reference that excluded the test species. The
+[retrieval study](../benchmarks/transfer) isolates transfer. The
+[TabICL comparison](../benchmarks/ablation) records an earlier experiment.
+The public worker uses stored vectors and NumPy inference on CPU.
 
 The reference may lack annotations for a valid function. Shared domains,
 prior curation and differences in study intensity affect retrieval.

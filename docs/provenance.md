@@ -4,6 +4,7 @@
 
 | Artifact | Identity | How verified | Status |
 |---|---|---|---|
+| [ProtLoom MLPs](../deployment/model-manifest.json) | Swiss-Prot 2026_04, one full and five sequence-held-out models per aspect | Snapshot and encoder binding, SHA-256 per file, exported scores compared with PyTorch | CPU inference from NumPy weights on Modal |
 | TabICLv2 classifier (research comparator) | HF `jingang/TabICL`, file `tabicl-classifier-v2-20260212.ckpt`, LFS sha256 `bdc7dbd5e4ff21f8f0456fcf90c6b7cdf72dbea960f2d05b19bec19f9b3d4ed0`, 110,368,038 B | Digest checked on download and at load | Offline comparisons and regression tests only |
 | tabicl package | 2.2.0 (BSD-3-Clause) | `uv.lock` | Installed; API inspected |
 | ProtT5 encoder | HF `Rostlab/prot_t5_xl_half_uniref50-enc`, revision `94a6abc029ae13029317b140b7424e012bf8dfbf` | HF API metadata and the snapshot's compatibility record | The public worker reuses stored reference embeddings |

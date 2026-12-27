@@ -85,7 +85,8 @@ const prediction = z.object({
   aspect,
   score: z.number().min(0).max(1),
   raw_score: z.number().nullish(),
-  tabicl_score: z.number().min(0).max(1).nullish(),
+  transfer_score: z.number().min(0).max(1).nullish(),
+  mlp_score: z.number().min(0).max(1).nullish(),
   neighbor_score: z.number().min(0).max(1).nullish(),
   annotation_score: z.number().min(0).max(1).nullish(),
   score_kind: z.literal("model_score"),
@@ -136,6 +137,7 @@ const context = z.object({
 
 const aspectPredictions = z.object({
   aspect,
+  mlp_head: z.string().nullish(),
   outcome: z.enum(["predicted", "insufficient_context", "no_candidates"]),
   predictions: z.array(prediction),
   context: context.nullish(),
@@ -149,6 +151,7 @@ const versions = z.object({
   snapshot_created_at: z.string().nullish(),
   uniprot_release: z.string().nullish(),
   snapshot_kind: z.enum(["production", "research", "synthetic_fixture", "real_subset"]),
+  model_bundle: z.string().nullish(),
   method_fingerprint: z.string().nullish(),
   selection_policy: z.string().nullish(),
   model: z.string().nullish(),

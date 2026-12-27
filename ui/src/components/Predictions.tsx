@@ -12,13 +12,15 @@ const QUESTIONS: Record<Aspect, string> = {
 function Evidence({ p }: { p: Prediction }) {
   const e = p.evidence;
   const components = [
-    p.tabicl_score != null && `TabICLv2 ${p.tabicl_score.toFixed(3)}`,
     p.neighbor_score != null && `sequence support ${p.neighbor_score.toFixed(3)}`,
     p.annotation_score != null && `annotation support ${p.annotation_score.toFixed(3)}`,
   ].filter(Boolean);
   return (
     <div className="evidence small">
-      {components.length > 0 && <p>Score components · {components.join(" · ")}</p>}
+      {p.transfer_score != null && (
+        <p>25% transfer ({p.transfer_score.toFixed(3)}) + 75% MLP ({p.mlp_score?.toFixed(3) ?? "no output, counted as zero"})</p>
+      )}
+      {components.length > 0 && <p>Transfer votes · {components.join(" · ")}</p>}
       <p>Candidate sources: {Object.entries(e.origins).map(([o, r]) => `${o} (rank ${r})`).join(", ") || "—"}</p>
       {e.eligible_positives != null && <p>Eligible reference proteins with this annotation: {e.eligible_positives}</p>}
       {e.neighbors.length > 0 && (
@@ -39,7 +41,7 @@ function Evidence({ p }: { p: Prediction }) {
           <span className="muted"> — {a.limitations.join(" ")}</span>
         </p>
       ))}
-      {p.propagated && <p>The TabICLv2 component inherited a higher score from a more specific term.</p>}
+      {p.propagated && <p>The MLP component inherited a higher score from a more specific term.</p>}
       {p.limitations.map((l) => <p key={l} className="muted">{l}</p>)}
     </div>
   );
@@ -98,7 +100,7 @@ export function Predictions({ analysis }: { analysis: Analysis }) {
               </li>
             ))}
           </ul>
-          <p className="muted small">These rankings reflect support from similar proteins. Recorded annotations are shown separately.</p>
+          <p className="muted small">{group.mlp_head ? "Scores combine 25% neighbor support and 75% MLP output. The listed proteins explain the neighbor vote." : "Scores reflect support from similar proteins."} Recorded annotations are shown separately.</p>
           <details className="disclosure">
             <summary>All ranked terms and evidence ({group.predictions.length})</summary>
             <div className="controls">

@@ -1,0 +1,155 @@
+{
+  "snapshot": "swissprot-2026-04",
+  "manifest_sha256": "92604dd97d62f6ea5dc7e54b43afb9a69bffead5a770c9e23e52060f69c50fda",
+  "encoder": "uniprot-published-prott5-xl-u50|mean-residue|l2",
+  "folds": 5,
+  "seed": 0,
+  "device": "cuda",
+  "torch": "2.15.0+cu132",
+  "models": {
+    "MF-full": {
+      "rows": 33340,
+      "outputs": 6665,
+      "sha256": "d6bbb3d740f011460f861a4331d788cb5e91e5c68de45b8340e89638f87891db",
+      "bytes": 16056884,
+      "seconds": 10.462,
+      "max_error": 1.1920928955078125e-07
+    },
+    "MF-0": {
+      "rows": 26675,
+      "outputs": 6243,
+      "sha256": "afde734d5c9aaabbc138a55f01cbad2414936fcb4f3e6a9b1eee98f2c483c13c",
+      "bytes": 15174060,
+      "seconds": 5.203,
+      "max_error": 1.7881393432617188e-07
+    },
+    "MF-1": {
+      "rows": 26650,
+      "outputs": 6251,
+      "sha256": "e2b3d14d9de3dde181602116cdd0e8225bbdcd283004e847492d25fa120eb18b",
+      "bytes": 15190796,
+      "seconds": 4.981,
+      "max_error": 2.384185791015625e-07
+    },
+    "MF-2": {
+      "rows": 26650,
+      "outputs": 6247,
+      "sha256": "029928ce81f8cd6a92aaecaaba40db00dc2937585ef9238a080107b83d17e518",
+      "bytes": 15182428,
+      "seconds": 4.967,
+      "max_error": 1.7881393432617188e-07
+    },
+    "MF-3": {
+      "rows": 26686,
+      "outputs": 6281,
+      "sha256": "3d856ba34d33784f2cc58c9b8f24491f3a03aa2a0ecbdc14c610ef504f75464c",
+      "bytes": 15253556,
+      "seconds": 4.926,
+      "max_error": 1.7881393432617188e-07
+    },
+    "MF-4": {
+      "rows": 26699,
+      "outputs": 6275,
+      "sha256": "ba29c5bc5a20cbd7364bbb221c1167ec3500feab5641128f2c4d7f4f9cb66e6d",
+      "bytes": 15241004,
+      "seconds": 4.894,
+      "max_error": 1.7881393432617188e-07
+    },
+    "BP-full": {
+      "rows": 24591,
+      "outputs": 13569,
+      "sha256": "3a0c73a502c9fd323c61f16672228cb7a7a3821e06f0671e33fa0d9818fca199",
+      "bytes": 30500052,
+      "seconds": 7.922,
+      "max_error": 4.470348358154297e-07
+    },
+    "BP-0": {
+      "rows": 19669,
+      "outputs": 12949,
+      "sha256": "c18105d8939e843c2657b534b42e3368eb876be1a2105439d8c44da17e96d563",
+      "bytes": 29203012,
+      "seconds": 6.026,
+      "max_error": 2.384185791015625e-07
+    },
+    "BP-1": {
+      "rows": 19681,
+      "outputs": 12920,
+      "sha256": "8d73da4e38b939506c879da139d70d9aa18d3ff743f8799b4d64c0a96812b62a",
+      "bytes": 29142344,
+      "seconds": 5.793,
+      "max_error": 5.364418029785156e-07
+    },
+    "BP-2": {
+      "rows": 19656,
+      "outputs": 12979,
+      "sha256": "2794bfe53fb880dd5083bb898c36cd3390ff0c2220e321f5b2a1f5ac9ca3c24b",
+      "bytes": 29265772,
+      "seconds": 5.904,
+      "max_error": 2.980232238769531e-07
+    },
+    "BP-3": {
+      "rows": 19639,
+      "outputs": 12960,
+      "sha256": "bcb46547abb4c33af8932b3fd2a75cdd0f5379f7085ad76694b58a75fe0ddab3",
+      "bytes": 29226024,
+      "seconds": 5.983,
+      "max_error": 2.384185791015625e-07
+    },
+    "BP-4": {
+      "rows": 19719,
+      "outputs": 13002,
+      "sha256": "a53d3bad58498f6d7f4c53b889c2aa95482e00a4753fc51b87f15a82fd1b60a9",
+      "bytes": 29313888,
+      "seconds": 6.082,
+      "max_error": 4.76837158203125e-07
+    },
+    "CC-full": {
+      "rows": 30288,
+      "outputs": 2295,
+      "sha256": "6ada3b1a0bab53a91d48b994384514b806594d5fffff00d904cec80c13f4f5e6",
+      "bytes": 6914844,
+      "seconds": 4.633,
+      "max_error": 1.7881393432617188e-07
+    },
+    "CC-0": {
+      "rows": 24269,
+      "outputs": 2206,
+      "sha256": "9d9e6bca70a061ebba7ac298b3db45587488816a1b016ac6cb049e2d19b9e286",
+      "bytes": 6728656,
+      "seconds": 3.534,
+      "max_error": 5.960464477539063e-08
+    },
+    "CC-1": {
+      "rows": 24255,
+      "outputs": 2215,
+      "sha256": "b18391cd26e51445051baefed912d6c86a9e9aafb70ffaac1fa94474d2e6e79c",
+      "bytes": 6747484,
+      "seconds": 3.575,
+      "max_error": 1.4901161193847656e-07
+    },
+    "CC-2": {
+      "rows": 24180,
+      "outputs": 2222,
+      "sha256": "4cfdbfdf7eaf0391febce7b5830bdec753b1abbf6615d4198a856f1d47e72540",
+      "bytes": 6762128,
+      "seconds": 3.581,
+      "max_error": 3.8743019104003906e-07
+    },
+    "CC-3": {
+      "rows": 24246,
+      "outputs": 2217,
+      "sha256": "67cd40ea28b4f2ba229598c2f4fe23de829caaf70a3eecdcf6e1fa93727e2a94",
+      "bytes": 6751668,
+      "seconds": 3.654,
+      "max_error": 1.4901161193847656e-07
+    },
+    "CC-4": {
+      "rows": 24202,
+      "outputs": 2237,
+      "sha256": "ea38b7fa02e8f3850a8b5482b35fc542056dfbdf9360aba23891eb3e24facca2",
+      "bytes": 6793508,
+      "seconds": 3.763,
+      "max_error": 1.1920928955078125e-07
+    }
+  }
+}

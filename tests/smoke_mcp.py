@@ -15,6 +15,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
 from protloom.mcp.server import UI_URI
+from protloom.mlp import MLP_WEIGHT, MODEL_NAME
 
 INIT = {
     "jsonrpc": "2.0",
@@ -59,7 +60,7 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
         if not await client.read_resource(UI_URI):
             raise RuntimeError("MCP analysis interface is missing")
         result = await client.call_tool(
-            "predict_functions", {"accession": accession, "aspects": ["CC"], "limit": 5}
+            "predict_functions", {"accession": accession, "aspects": ["MF", "BP", "CC"], "limit": 5}
         )
         payload = result.structured_content or {}
         versions = payload.get("versions") or {}
@@ -67,30 +68,40 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
             raise RuntimeError(
                 f"Prediction unavailable on the expected snapshot ({payload.get('status')})"
             )
-        if versions.get("model") != "ProtLoom:label-transfer" or not any(
-            aspect.get("predictions") for aspect in payload.get("predictions", [])
-        ):
-            raise RuntimeError("Expected label-transfer predictions")
+        if versions.get("model") != MODEL_NAME or not versions.get("model_bundle"):
+            raise RuntimeError("Missing model identity")
+        heads = {a["aspect"]: a["mlp_head"] for a in payload["predictions"]}
+        if set(heads) != {"MF", "BP", "CC"} or not all(heads.values()):
+            raise RuntimeError("Incomplete model routing")
         for group in payload["predictions"]:
+            if not any(t.get("mlp_score") is not None for t in group["predictions"]):
+                raise RuntimeError("Expected neural predictions")
             for term in group["predictions"]:
-                if group.get("context") or term.get("tabicl_score") is not None:
-                    raise RuntimeError("Unexpected tabular inference")
                 parts = [term.get(k) for k in ("neighbor_score", "annotation_score")]
                 active = [v for v in parts if v is not None]
-                mean = sum(active) / len(active)
-                if abs(term["score"] - mean) > 1.1e-6:
+                if not active or not term["evidence"]["neighbors"]:
+                    raise RuntimeError("Missing transfer evidence")
+                transfer = term["transfer_score"]
+                if abs(transfer - sum(active) / len(active)) > 1.1e-6:
+                    raise RuntimeError("Invalid transfer support")
+                score = (1 - MLP_WEIGHT) * transfer + MLP_WEIGHT * (term["mlp_score"] or 0)
+                if abs(term["score"] - score) > 1.1e-6:
                     raise RuntimeError("Production score does not match its components")
     access = "anonymous" if token is None else "authenticated"
-    print(f"Verified {access} MCP access, UI and label transfer on {snapshot}.")
+    print(f"Verified {access} MCP access, UI and MLP reranking on {snapshot}.")
     return {
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "access": access,
         "accession": accession,
         "versions": versions,
+        "mlp_heads": heads,
         "elapsed_seconds": round(time.perf_counter() - start, 3),
         "timing_ms": payload.get("timing_ms", {}),
         "ranked_terms": [
-            {"go_id": term["go_id"], "score": term["score"], "propagated": term["propagated"]}
+            {
+                k: term[k]
+                for k in ("aspect", "go_id", "score", "mlp_score", "transfer_score", "propagated")
+            }
             for aspect in payload["predictions"]
             for term in aspect["predictions"]
         ],

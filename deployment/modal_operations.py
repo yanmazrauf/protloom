@@ -7,7 +7,6 @@ Metered jobs require ``--confirm-budget``.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -215,6 +214,15 @@ def operate(
                 raise ValueError(
                     "The candidate is missing taxonomy constraints used in production."
                 )
+        from protloom.mlp import Reranker
+
+        staged = snapshots.Snapshot(snapshots.snapshot_path(root, snapshot_id), verify=True)
+        try:
+            bundle = Reranker(staged, root / "models")
+            for key in bundle.models:
+                bundle.load(key)
+        finally:
+            staged.close()
         snapshots.publish(root, snapshot_id)
         volume.commit()
         return {"active": snapshot_id}
@@ -320,7 +328,6 @@ def build_structures(version: str = "") -> dict:
 @app.function(
     image=ops_image,
     volumes={DATA: volume.read_only()},
-    gpu=os.environ.get("PROTLOOM_WORKER_GPU", "L4") or None,
     cpu=4.0,
     memory=16384,
     timeout=900,
@@ -400,7 +407,39 @@ def evaluate(config_name: str = "pilot-yeast-modal.toml") -> dict:
     return report
 
 
+@app.function(
+    image=ops_image,
+    gpu="L4",
+    cpu=4.0,
+    memory=32768,
+    volumes={DATA: volume},
+    timeout=1800,
+    max_containers=1,
+    retries=0,
+)
+def train_mlp(snapshot_id: str) -> dict:
+    import torch
+
+    from protloom.data.snapshots import Snapshot, snapshot_path
+    from protloom.training import train_bundle
+
+    root = Path(DATA)
+    if not snapshot_id:
+        raise ValueError("Expected a staged or active snapshot ID")
+    if not torch.cuda.is_available():
+        raise RuntimeError("GPU unavailable")
+    torch.set_num_threads(4)
+    snapshot = Snapshot(snapshot_path(root, snapshot_id), verify=True)
+    try:
+        info = train_bundle(snapshot, root / "models", "cuda")
+        volume.commit()
+        return info
+    finally:
+        snapshot.close()
+
+
 COSTLY = {
+    "train-mlp",
     "download-models",
     "build-snapshot",
     "build-research",
@@ -442,9 +481,11 @@ def main(
             f"'{action}' consumes metered compute/storage. Check usable credit and workspace "
             "limits in the Modal dashboard, then rerun with --confirm-budget."
         )
-    if action == "publish" and not snapshot_id:
-        raise SystemExit("--snapshot-id is required for publish")
-    if action == "smoke":
+    if action in {"train-mlp", "publish"} and not snapshot_id:
+        raise SystemExit(f"--snapshot-id is required for {action}")
+    if action == "train-mlp":
+        result = train_mlp.remote(snapshot_id)
+    elif action == "smoke":
         result = smoke.remote(accession, snapshot_id)
     elif action == "pilot":
         result = pilot.remote(config)

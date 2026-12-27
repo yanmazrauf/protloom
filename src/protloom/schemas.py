@@ -268,6 +268,8 @@ class Prediction(_Contract):
     aspect: Aspect
     score: float = Field(ge=0, le=1)
     raw_score: float | None = Field(None, ge=0, le=1)
+    transfer_score: float | None = Field(None, ge=0, le=1)
+    mlp_score: float | None = Field(None, ge=0, le=1)
     tabicl_score: float | None = Field(None, ge=0, le=1)
     neighbor_score: float | None = Field(None, ge=0, le=1)
     annotation_score: float | None = Field(None, ge=0, le=1)
@@ -305,6 +307,7 @@ class ContextSummary(_Contract):
 
 class AspectPredictions(_Contract):
     aspect: Aspect
+    mlp_head: str | None = None
     outcome: AspectOutcome
     predictions: list[Prediction] = Field(default_factory=list)
     context: ContextSummary | None = None
@@ -319,6 +322,7 @@ class Versions(_Contract):
     uniprot_release: str | None = None
     snapshot_kind: Literal["production", "research", "synthetic_fixture", "real_subset"]
     method_fingerprint: str | None = None
+    model_bundle: str | None = None
     selection_policy: str | None = None
     model: str | None = None
     encoder: str | None = None
