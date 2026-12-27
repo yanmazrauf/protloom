@@ -1,0 +1,44 @@
+{
+  "inputs": {
+    "cases": "196c84481a00e5065640eb4686eb003620ceed0343a075e07da2f437a53479b5",
+    "snapshot": "0d49cd6e06fdd1f1c341413330a6f73e5e75f7cf09853947994de12c7365bb6b",
+    "targets": "9da46b9323c2cb6f47d5369c661ac42841e6743ac1a666b20d69efc549cb8eb7",
+    "total": 52682,
+    "excluded": 838,
+    "train": 51844
+  },
+  "method": "a34cbca6e93af6fd",
+  "targets": 819,
+  "queries": 999,
+  "positives": 10664,
+  "draws": 5000,
+  "mlp": {
+    "MF": [
+      24774,
+      4696
+    ],
+    "BP": [
+      25681,
+      14668
+    ],
+    "CC": [
+      26195,
+      1908
+    ]
+  },
+  "sha256": {
+    "targets.fa": "9da46b9323c2cb6f47d5369c661ac42841e6743ac1a666b20d69efc549cb8eb7",
+    "toi_2025_03.tsv": "579b85022efc121c920cc47550546ce125dab9c1d51dacc0bbf5812b777dd917",
+    "go-basic.obo": "0c0062efbb1b199a6a54e62c0c48ff0038d39173aecc7edfab66a20090d5ec2d",
+    "sprof.download": "c7596473003bb4ac823f0e39ae5b6009b513bee77b7532203f09cf8641b4d3c7",
+    "inga.download": "7ebd642c6cc9b3f0ea7321680ae1fb1f20085053b02b57583f4af5c204b0dfb9",
+    "esm.download": "34054f8a2562071755aa60b434a75a4ad69cc43a7a3036c151e0f1a34cf87b3e",
+    "blast.tsv": "fc54167206022a5f73f673b900a691aafd34912f530c73433c2dc41a41d2b22e",
+    "prott5_5.tsv": "d6643b77dba5e6fea6f3658d14118f7e1f4fb1cf71d201fee4d02262608cf03d",
+    "all_evidence.tsv": "515c94f617e8005ff57988b197ce8cdfe3202e539487d1105d19a8a1e2769b9c",
+    "mlp.npz": "9ce02ab576cf20ddcaa5985dcc18db940c0fb4008f96122b908f65f38dc8af8a",
+    "proteinfer.npz": "3b647114839b9ddc2895461cfac3a02b516e40b2285c3f5943dfcb93fe6cd716",
+    "mlp1.npz": "2388f142aef5df8070937a32c651a1a9e618b07389c4dd3e249752d85ef1fa2f",
+    "mlp2.npz": "3ac55e6f89fc9e2bbdc14045a7736a6e2ad62edefdbef759d5106aeac98cbd54"
+  }
+}

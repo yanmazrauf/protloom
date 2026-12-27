@@ -12,9 +12,9 @@ from protloom.data.vectors import normalize_vectors
 from protloom.ontology import Aspect
 
 
-def fit(x, labels, queries):
+def fit(x, labels, queries, *, seed=0):
     """A fixed training schedule keeps evaluation labels out of model selection."""
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     hidden = 512
     model = nn.Sequential(
         nn.Linear(x.shape[1], hidden),

@@ -12,7 +12,7 @@ lists supporting reference proteins, evidence codes and the contribution
 of each available source. Users can add a term as a hypothesis and compare
 the resulting rankings. Recorded annotations remain distinct from assumptions.
 
-[Method](docs/method.md) · [Evaluation](benchmarks/ablation) ·
+[Method](docs/method.md) · [Evaluation](benchmarks/comparison) ·
 [Local demo](docs/runbook.md#local-demo) · [Public access](docs/runbook.md#public-access)
 
 ## How ProtLoom works
@@ -57,37 +57,73 @@ The [method guide](docs/method.md) gives the equations and filtering rules.
 
 ## Evaluation
 
-We compared the complete prediction pipeline with and without TabICLv2
-on a new sample from the [CAFA5 evaluation archive](https://doi.org/10.5281/zenodo.22381862).
-We used **437 proteins for method selection** and **819 separate proteins
-for testing**. The test set covers human, mouse, rat and yeast proteins
-and contains 999 protein–aspect pairs with 10,664 new associations.
+We asked whether transferring labels from proteins with similar annotations
+improves on sequence similarity alone. We also compared ProtLoom with a
+supervised ProtT5 classifier, [ProteInfer](https://elifesciences.org/articles/80942)
+and published predictions for the same [CAFA5 targets](https://doi.org/10.5281/zenodo.22381862).
 
-Each cell reports **Fmax / MAP**, averaged equally over MF, BP and CC.
-Fmax summarizes precision and recall at the best shared threshold within an
-aspect. MAP measures how early new terms appear in each protein's ranking.
+### Study design
 
-| Knowledge at the prediction deadline | Queries | ProtLoom | With TabICLv2 | ProtT5 10-NN |
-| --- | ---: | ---: | ---: | ---: |
-| No experimental annotation in any aspect | 307 | 0.514 / 0.544 | 0.517 / 0.538 | 0.444 / 0.412 |
-| Annotations only in other aspects | 340 | 0.504 / 0.517 | 0.502 / 0.519 | 0.475 / 0.444 |
-| Annotations in the requested aspect | 352 | 0.184 / 0.222 | 0.197 / 0.226 | 0.146 / 0.140 |
+The held-out set comprised **819 proteins** from human, mouse, rat and
+yeast. They contributed 999 protein–aspect queries and 10,664 new GO
+associations. The 437 proteins used for method selection were excluded.
+We removed all test proteins and exact sequence matches together from the
+local reference, leaving 51,844 records. We reran the production algorithm
+without changing its parameters.
 
-The selection rule favored label transfer alone in all three groups.
-In the test set, TabICLv2 added little to the group averages, though it
-improved MAP for partially annotated CC targets from 0.272 to 0.292.
-All six adjusted intervals for group differences included zero. The study
-does not establish equivalence.
+Each cell reports **Fmax / MAP**, averaged equally across molecular function,
+biological process and cellular component. Fmax measures precision and
+recall at the best shared threshold within each aspect. Mean average
+precision (MAP) rewards ranking newly recorded terms early. The three
+groups reflect experimental knowledge at the prediction deadline.
 
-**Computation.** Removing context construction and TabICLv2 reduced median
-time per test query from 3.911 to 0.118 seconds on five CPU threads.
-Total process CPU time fell by 95.6%. Both methods used precomputed vectors.
-The measurements exclude sequence encoding, network latency and service startup.
+| Method | None (NK, 307 queries) | Other aspects only (LK, 340) | Same aspect (PK, 352) |
+| --- | ---: | ---: | ---: |
+| **ProtLoom** | **0.514 / 0.543** | **0.504 / 0.517** | **0.185 / 0.221** |
+| ProtLoom without annotation votes | 0.514 / 0.543 | 0.500 / 0.540 | 0.171 / 0.196 |
+| ProtT5 10-NN | 0.443 / 0.411 | 0.477 / 0.443 | 0.143 / 0.140 |
+| ProtT5 MLP | 0.548 / 0.573 | 0.521 / 0.550 | 0.174 / 0.195 |
+| ProteInfer | 0.461 / 0.416 | 0.489 / 0.456 | 0.172 / 0.165 |
+| ESM–GRU submission | 0.517 / 0.529 | 0.491 / 0.519 | 0.215 / 0.214 |
+| INGA predictions | 0.478 / 0.390 | 0.492 / 0.424 | 0.165 / 0.151 |
+| CAFA5 BLAST | 0.423 / 0.351 | 0.419 / 0.351 | 0.135 / 0.115 |
 
-The [study report](benchmarks/ablation) includes individual aspects,
-paired confidence intervals, runtime distributions and reproduction commands.
-This retrospective study uses new targets from a previously used release.
-The [evaluation guide](docs/evaluation.md) describes the earlier studies.
+ProtLoom and the first three controls used the same local reference.
+We ran ProteInfer with its published weights and rescored archived predictions
+for ESM–GRU, INGA and BLAST. Missing predictions remain in the evaluation.
+Training overlap cannot be ruled out for external methods. The
+[full report](benchmarks/comparison) includes results by species and GO
+aspect, coverage, SPROF-GO and additional controls.
+
+### What prior annotations contribute
+
+For the **208 proteins with no experimental annotations**, the ProtT5 MLP
+ranked new terms highest on average. ProtLoom exceeded 10-NN by 0.133 MAP
+and trailed the MLP by 0.029. Only sequence evidence was available to
+ProtLoom in this group. The MLP also led when only other aspects were
+annotated. Both findings held across three training seeds and, for the
+primary MLP run, in each of the four species.
+
+**Annotation transfer helped when the target aspect already had evidence.**
+Adding the annotation vote increased MAP by 0.025, with the largest observed
+gain in biological process (+0.040). When prior terms belonged only to
+other aspects, the same vote reduced MAP by 0.023. The largest drop was
+in molecular function (−0.076).
+
+![Paired MAP differences between ProtLoom and the sequence-only or supervised controls, with multiplicity-adjusted bootstrap intervals.](benchmarks/comparison/effects.svg)
+
+The figure shows ProtLoom minus each control. Intervals use 5,000 paired
+protein bootstrap samples and a Bonferroni correction for 11 MAP comparisons.
+ProtLoom had higher MAP than ProteInfer and 10-NN in all three groups,
+with adjusted intervals above zero. With same-aspect knowledge, ProtLoom's
+MAP advantage over the MLP was uncertain (+0.026, adjusted interval −0.003
+to +0.059). ESM–GRU achieved the highest Fmax in that group (0.215).
+
+This retrospective comparison reuses the [TabICL study's test proteins](benchmarks/ablation).
+That study excluded each query individually and measured the computational
+cost of tabular inference. The present comparison applies a stricter shared
+reference exclusion. Neither study establishes prospective performance
+on unseen protein families.
 
 ## Use ProtLoom
 

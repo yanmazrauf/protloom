@@ -27,10 +27,14 @@ def check_file(path: Path, expected: str) -> None:
         raise ValueError(f"Published checksum mismatch: {path}")
 
 
-def extract_baselines() -> None:
+def extract_baselines(
+    targets: set[bytes] | None = None, folder: Path = OUTPUT / "external"
+) -> None:
     check_file(BASELINES, "c6358483eefccae7b142bee0ee0bd8f0")
-    targets = {p.encode() for aspect in Aspect for p in config(aspect).targets.read_text().split()}
-    folder = OUTPUT / "external"
+    if targets is None:
+        targets = {
+            p.encode() for aspect in Aspect for p in config(aspect).targets.read_text().split()
+        }
     folder.mkdir(exist_ok=True, parents=True)
     found = set()
     with tarfile.open(BASELINES, "r:gz") as archive:

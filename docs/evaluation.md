@@ -2,10 +2,16 @@
 
 ## Study design
 
+The [main comparison](../benchmarks/comparison) measures the effect of
+annotation transfer and compares ProtLoom with supervised and published
+methods. All 819 test proteins and their exact sequence matches are absent
+from the local reference. External methods have separate training histories.
+
 The [TabICL comparison](../benchmarks/ablation) was the basis for selecting
 the current production method. It separates protein-level selection and test
 sets and evaluates each GO aspect at three levels of prior knowledge.
 The two implementations run in separate processes on matched inputs.
+Both studies use the same test queries. Their exclusion policies differ.
 
 ## Earlier studies
 
@@ -23,7 +29,7 @@ The two implementations run in separate processes on matched inputs.
   served as development data for the current rule. It exposed gaps in
   biological process coverage and cellular component ranking.
 
-Each study has its own cohort and reference. Compare methods within a study.
+Compare methods within each study using its stated reference and exclusions.
 The studies share [metric definitions](../benchmarks/metrics.py). Downloads,
 snapshots and model weights stay outside Git.
 
@@ -45,7 +51,9 @@ check the split dates and production settings. The [CAFA5 tests](../tests/test_c
 check target exclusion, method identity and the published scores. The
 [validation tests](../tests/test_validation.py) cover family exclusions,
 linked resampling groups and agreement with the protein-level results.
-Synthetic fixtures test software behavior only.
+The [comparison tests](../tests/test_comparison.py) check the frozen cohort,
+common score processing and agreement between target records and reported
+means. Synthetic fixtures test software behavior only.
 
 For the [real model tests](../tests/test_model.py), install the
 [pinned checkpoint](runbook.md#research-checkpoint) and run

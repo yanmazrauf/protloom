@@ -8,7 +8,11 @@
 | tabicl package | 2.2.0 (BSD-3-Clause) | `uv.lock` | Installed; API inspected |
 | ProtT5 encoder | HF `Rostlab/prot_t5_xl_half_uniref50-enc`, revision `94a6abc029ae13029317b140b7424e012bf8dfbf` | HF API metadata and the snapshot's compatibility record | The public worker reuses stored reference embeddings |
 | CAFA-evaluator-PK | git `claradepaolis/CAFA-evaluator-PK` @ `e386b085e204ccfbd75a4f52c1a8b25987d8b465` (cafaeval 1.2.1, GPLv3) | `uv.lock`; adapter validated on a hand-computed example | Installed (research group), run as a subprocess |
-| CAFA5 evaluation data | Zenodo DOI `10.5281/zenodo.22381862` | Downloaded archive checked against the record checksum | Used for a retrospective pilot on a yeast subset |
+| CAFA5 evaluation data | Zenodo DOI `10.5281/zenodo.22381862` | Downloaded archive checked against the record checksum | Four-species retrospective evaluation with no, limited and partial prior knowledge |
+
+The [comparison report](../benchmarks/comparison#reproduction) links the
+external predictions and ProteInfer checkpoint. The repository contains
+derived metrics and checksums. Raw third-party predictions remain local.
 
 Snapshot manifests record source URLs, release identifiers, checksums, the encoder
 fingerprint, the evidence and propagation policy, build parameters, counts, coverage and

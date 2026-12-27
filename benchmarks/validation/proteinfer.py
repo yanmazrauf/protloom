@@ -1,5 +1,6 @@
 """Run the published ProteInfer GO network in its separate TensorFlow environment."""
 
+import argparse
 import hashlib
 import tarfile
 from pathlib import Path
@@ -13,14 +14,14 @@ SHA256 = "84365b86394b388ea0448698957a1d27f96ee9f468ab8ed6d495edb3b5956f3c"
 ALPHABET = "ACDEFGHIKLMNPQRSTVWY"
 
 
-def main():
+def main(root=ROOT):
     with ARCHIVE.open("rb") as handle:
         if hashlib.file_digest(handle, "sha256").hexdigest() != SHA256:
             raise ValueError("Expected the published GO model 13703706")
     with tarfile.open(ARCHIVE) as archive:
-        archive.extractall(ROOT / "proteinfer", filter="data")
-    folder = next((ROOT / "proteinfer").glob("*/saved_model.pb")).parent
-    rows = (ROOT / "targets.fa").read_text().splitlines()
+        archive.extractall(root / "proteinfer", filter="data")
+    folder = next((root / "proteinfer").glob("*/saved_model.pb")).parent
+    rows = (root / "targets.fa").read_text().splitlines()
     basis = dict(zip(ALPHABET, np.eye(20, dtype=np.float32), strict=True))
     basis["U"] = basis["C"]
     basis["X"] = basis["O"] = np.full(20, 0.05, dtype=np.float32)
@@ -40,8 +41,10 @@ def main():
             }
             scores[header[1:]] = session.run("confidences:0", feed)[0]
     print(len(scores), len(terms), terms[:3], flush=True)
-    np.savez(ROOT / "proteinfer.npz", terms=terms, **scores)
+    np.savez(root / "proteinfer.npz", terms=terms, **scores)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    main(parser.parse_args().root)
