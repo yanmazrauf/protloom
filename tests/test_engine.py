@@ -632,7 +632,7 @@ def test_default_engine_only_uses_available_votes(snapshot, method, monkeypatch,
     for group in engine.predict(query).aspects:
         assert group.context is None
         seq, go, _ = state.transfer(group.aspect)
-        assert bool(go) == annotated
+        assert bool(go) == (state.knowledge.category(group.aspect) == Category.PK)
         assert group.predictions
         for r in group.predictions:
             assert r.tabicl_score is None

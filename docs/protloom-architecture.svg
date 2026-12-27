@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="894" viewBox="0 0 1040 894" role="img" aria-labelledby="title desc">
   <title id="title">ProtLoom data and prediction workflow</title>
-  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. Two reference searches transfer labels by sequence and shared GO terms. The mean ranks the union of eligible terms in each GO aspect.</desc>
+  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. For a new aspect, use whitened sequence neighbors. For an annotated aspect, combine sequence and shared GO votes.</desc>
   <defs>
     <style>
       text {font:17px Arial,sans-serif; fill:#354f62}
@@ -52,31 +52,31 @@
   <path class="line" d="M265 399V432"/>
   <path class="line" d="M775 399V432"/>
   <rect class="card" x="20" y="434" width="490" height="296" rx="12"/>
-  <text class="label" x="42" y="466">04A   SEQUENCE SIMILARITY</text>
-  <text class="head" x="42" y="503">Retrieve ProtT5 neighbors</text>
-  <text x="42" y="530">Search the 128 closest sequence vectors.</text>
+  <text class="label" x="42" y="466">04A   NO TERMS IN THIS ASPECT</text>
+  <text class="head" x="42" y="503">Select annotated references</text>
+  <text x="42" y="530">Fit a regularized whitening transform.</text>
   <path class="rule" d="M42 548H488"/>
-  <text class="head" x="42" y="580">Weight positive cosine matches</text>
-  <text x="42" y="607">Apply softmax with temperature 0.04.</text>
+  <text class="head" x="42" y="580">Find the 128 nearest vectors</text>
+  <text x="42" y="607">Weight positive cosines by softmax (T = 0.125).</text>
   <path class="rule" d="M42 625H488"/>
   <text class="head" x="42" y="656">Sequence support</text>
   <text x="42" y="683">Fraction of total sequence weight carried</text>
   <text x="42" y="707">by proteins annotated with each term.</text>
   <rect class="card" x="530" y="434" width="490" height="296" rx="12"/>
-  <text class="label" x="552" y="466">04B   SHARED ANNOTATIONS</text>
-  <text class="head" x="552" y="503">Compare known GO terms</text>
-  <text x="552" y="530">Measure overlap across all three aspects.</text>
+  <text class="label" x="552" y="466">04B   KNOWN TERMS IN THIS ASPECT</text>
+  <text class="head" x="552" y="503">Retrieve sequence neighbors</text>
+  <text x="552" y="530">Use original ProtT5 cosine scores (T = 0.04).</text>
   <path class="rule" d="M552 548H998"/>
-  <text class="head" x="552" y="580">Weight by information content</text>
+  <text class="head" x="552" y="580">Compare known terms across GO</text>
   <text x="552" y="607">Keep up to 128 positive simGIC matches.</text>
   <path class="rule" d="M552 625H998"/>
-  <text class="head" x="552" y="656">Annotation support</text>
-  <text x="552" y="683">Fraction of total overlap weight carried</text>
-  <text x="552" y="707">by proteins annotated with each term.</text>
+  <text class="head" x="552" y="656">Combined support</text>
+  <text x="552" y="683">Average the available sequence and</text>
+  <text x="552" y="707">annotation votes for each term.</text>
   <path class="line" d="M265 730V763"/>
   <path class="line" d="M775 730V763"/>
   <rect x="20" y="765" width="1000" height="109" rx="12" fill="#ddf2ed" stroke="#94c8be"/>
   <text class="label" x="42" y="796">05   RANK ELIGIBLE TERMS</text>
-  <text class="head" x="42" y="828">Average the available votes. Use sequence alone for unannotated proteins.</text>
+  <text class="head" x="42" y="828">Rank by weighted support within each GO aspect.</text>
   <text x="42" y="855">Remove known and excluded terms. Return ranked terms, supporting proteins, evidence codes and snapshot ID.</text>
 </svg>

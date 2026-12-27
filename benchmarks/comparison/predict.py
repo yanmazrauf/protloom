@@ -59,7 +59,7 @@ def prepare(snapshot, cases):
     return targets, sequences, rows, exclude
 
 
-def mlp(snap, ids, query_rows, exclude, seed):
+def mlp(snap, ids, query_rows, exclude, seed, root=ROOT):
     from benchmarks.validation.mlp import fit
 
     queries = snap.vectors.vectors(query_rows)
@@ -77,8 +77,8 @@ def mlp(snap, ids, query_rows, exclude, seed):
         outputs.append(fit(snap.vectors.vectors(rows), labels[:, cols], queries, seed=seed))
         terms.extend(snap.term_ids[cols])
     name = f"mlp{seed}" if seed else "mlp"
-    np.savez(ROOT / f"{name}.npz", terms=terms, **dict(zip(ids, np.hstack(outputs), strict=True)))
-    (ROOT / "training.json").write_text(json.dumps(counts))
+    np.savez(root / f"{name}.npz", terms=terms, **dict(zip(ids, np.hstack(outputs), strict=True)))
+    (root / "training.json").write_text(json.dumps(counts))
 
 
 def transfer(snap, cases, targets, sequences, exclude):

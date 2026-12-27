@@ -14,8 +14,8 @@ encode a new sequence after validating their encoder against the snapshot.
 Visible terms include eligible experimental annotations and accepted user
 assumptions. The latter are marked separately in the response. The engine
 closes each set under GO `is_a` and `part_of` and removes roots. It excludes
-the query accession and all exact sequence matches from both neighbor sets
-and from the information content calculation.
+the query accession and all exact sequence matches from the reference set before fitting the embedding transformation,
+selecting neighbors or computing information content.
 
 ## Evidence weights
 
@@ -29,10 +29,38 @@ $$
 Both channels exclude the query and exact sequence matches. They use only
 proteins with experimental annotations in the requested aspect.
 
-- **Sequence.** Among the 128 nearest ProtT5 vectors, retain positive cosines
-  $s_i$ and weight each eligible protein by $\exp((s_i-\max_j s_j)/0.04)$.
-  Subtracting the maximum keeps the exponent bounded. The temperature
-  concentrates weight on close matches while allowing a wider pool of terms.
+### No known terms in the requested aspect
+
+We use this rule both for a protein with no experimental annotations (NK)
+and for a protein annotated only in other aspects (LK). Restrict the
+reference to proteins with positive experimental evidence in this aspect.
+Let $\mu$ and $C$ be the mean and population covariance of their normalized
+ProtT5 vectors. Compute the Cholesky factor $L$ and the transformed vector
+
+$$
+LL^\top=C+0.0004 I, \qquad
+z(x)=\frac{L^{-1}(x-\mu)}{\lVert L^{-1}(x-\mu)\rVert_2}.
+$$
+
+This [regularized whitening transform](https://ideas.repec.org/a/taf/amstat/v72y2018i4p309-314.html)
+reduces the influence of high-variance directions. Regularization limits
+amplification of directions with little variance. The worker caches the
+transform and search index for each aspect and checks the eligible row
+identities before reuse. No GO term is fitted as an output class.
+
+Search the 128 closest transformed vectors by cosine similarity. Keep
+positive matches and use weights $\exp((s_i-\max_j s_j)/0.125)$. If fewer
+than two references remain or no transformed similarity is positive, use
+the original sequence search below. Terms in other aspects alone do not
+activate a second vote.
+
+### Known terms in the requested aspect
+
+For partial knowledge (PK), retain two sources of evidence.
+
+- **Sequence.** Among the 128 nearest original ProtT5 vectors, retain
+  positive cosines $s_i$ with evidence in the requested aspect and weight
+  each by $\exp((s_i-\max_j s_j)/0.04)$.
 - **Annotations.** Compare the query’s visible terms with each reference
   protein’s propagated annotations across all three aspects. Use the
   [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4) similarity as the
@@ -52,6 +80,10 @@ and GO aspect. The score for a term in the union of their labels is
 $$
 S(q,t) = \frac{1}{|A|} \sum_{a \in A} V_a(q,t).
 $$
+
+Adding the first assumption in an unannotated aspect switches that aspect
+to the two-source rule. A change in rank can reflect both a different set
+of sequence neighbors and new annotation support.
 
 A channel that supports other terms but has no vote for $t$ contributes
 zero. If a channel has no eligible matches it drops out of the entire
@@ -74,7 +106,8 @@ channel and the evidence codes of annotations that entail the term.
 
 ## Evaluation and scope
 
-The [paired comparison](../benchmarks/ablation) measures the cost and
+The [retrieval study](../benchmarks/transfer) compares both knowledge
+settings against a supervised MLP. The [earlier comparison](../benchmarks/ablation) measures the cost and
 accuracy of adding TabICLv2. The archived classifier, example selection,
 feature construction and optional evidence experiments remain available
 to research callers. The default engine skips training example selection,

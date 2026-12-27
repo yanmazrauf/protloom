@@ -12,7 +12,6 @@ import pytest
 from benchmarks.ablation.cohort import DEST as PRIOR
 from benchmarks.comparison.external import extract
 from benchmarks.comparison.report import DEST, METHODS, normalize
-from protloom.config import MethodConfig
 
 
 def test_max_propagation_precedes_term_filter_and_known_mask():
@@ -53,7 +52,7 @@ def test_comparison_reuses_only_frozen_test_queries():
         )
 
     assert identity(cases) == identity(prior)
-    assert info["method"] == MethodConfig().transfer_fingerprint()
+    assert info["method"] == json.loads((PRIOR / "manifest.json").read_text())["transfer"]
     assert len(cases) == info["queries"]
     assert len({c["accession"] for c in cases}) == info["targets"]
     assert sum(int(c["positives"]) for c in cases) == info["positives"]
@@ -67,7 +66,8 @@ def test_comparison_scores_include_unanswered_queries():
         (c, a, m) for c in ("NK", "LK", "PK") for a in ("MF", "BP", "CC", "mean") for m in METHODS
     }
     assert sum(bool(r["adjusted_map_low"]) for r in scores) == 11
-    readme = Path("README.md").read_text(encoding="utf8")
+    assert "benchmarks/comparison" in Path("README.md").read_text(encoding="utf8")
+    readme = (DEST / "README.md").read_text(encoding="utf8")
     for r in scores:
         method = r["method"]
         group = [

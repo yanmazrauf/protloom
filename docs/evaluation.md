@@ -2,7 +2,12 @@
 
 ## Study design
 
-The [main comparison](../benchmarks/comparison) measures the effect of
+The [retrieval study](../benchmarks/transfer) tests the current method against
+its predecessor and a newly fitted MLP. A separate reserve of previously
+unused proteins evaluates transfer in biological process and cellular
+component. The original test set provides a descriptive comparison.
+
+The [earlier comparison](../benchmarks/comparison) measures the effect of
 annotation transfer and compares ProtLoom with supervised and published
 methods. All 819 test proteins and their exact sequence matches are absent
 from the local reference. External methods have separate training histories.

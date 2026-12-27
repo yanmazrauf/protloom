@@ -7,7 +7,6 @@ import pytest
 
 from benchmarks.ablation.cohort import DEST, previous_targets
 from benchmarks.ablation.report import METHODS, select
-from protloom.config import MethodConfig
 
 
 def test_selection_rule_keeps_thresholds_distinct():
@@ -22,7 +21,7 @@ def test_ablation_disjointness_and_reported_scores():
     with (DEST / "scores.csv").open() as handle:
         scores = list(csv.DictReader(handle))
     manifest = json.loads((DEST / "manifest.json").read_text())
-    assert manifest["transfer"] == MethodConfig().transfer_fingerprint()
+    assert manifest["transfer"] == "a34cbca6e93af6fd"
     selection = {r["accession"] for r in targets if r["split"] == "selection"}
     test = {r["accession"] for r in targets if r["split"] == "test"}
     assert len(selection) == manifest["selection"] and len(test) == manifest["test"]

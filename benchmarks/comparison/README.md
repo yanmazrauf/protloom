@@ -221,6 +221,10 @@ positives. The metrics are specific to this cohort and scoring protocol.
 
 ## Reproduction
 
+This study used the [earlier transfer implementation](https://github.com/yanmazrauf/protloom/tree/1157cf3197dacb76d9368b21df36646346756367).
+Use that revision to reproduce these scores. See the
+[current study](../transfer) for the revised retrieval rule.
+
 Use Python 3.12 from the repository root. Start with a clean
 `data/comparison/` directory. Recreate the [CAFA5 reference](../cafa5#reproduction)
 and [frozen cases](../ablation#reproduction) through

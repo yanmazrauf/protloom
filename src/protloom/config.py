@@ -19,6 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 FEATURE_VERSION = "pair-features-v2"
 TRANSFER_TEMPERATURE = 0.04
+WHITENING_RIDGE = 0.0004
+WHITENED_TEMPERATURE = 0.125
 
 
 class _Frozen(BaseModel):
@@ -139,7 +141,9 @@ class MethodConfig(_Frozen):
             "neighbors": self.candidates.neighbors,
             "temperature": TRANSFER_TEMPERATURE,
             "evidence": self.evidence.positive_policy,
-            "ranking": "mean-sequence-simgic",
+            "ranking": "whitened-if-aspect-unknown-else-mean-sequence-simgic",
+            "ridge": WHITENING_RIDGE,
+            "whitened_temperature": WHITENED_TEMPERATURE,
         }
         return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:16]
 

@@ -13,10 +13,10 @@ from functools import cached_property
 
 import numpy as np
 
-from protloom.config import TRANSFER_TEMPERATURE, MethodConfig
+from protloom.config import TRANSFER_TEMPERATURE, WHITENED_TEMPERATURE, MethodConfig
 from protloom.data.prototypes import cosine_to_sums
 from protloom.data.snapshots import Snapshot
-from protloom.data.vectors import Neighbors
+from protloom.data.vectors import Neighbors, WhitenedIndex
 from protloom.engine.evidence import OptionalEvidence
 from protloom.engine.knowledge import Category, VisibleKnowledge, simulated_visible
 from protloom.engine.labels import excluded_counts
@@ -37,7 +37,7 @@ class RequestState:
     optional: OptionalEvidence = field(default_factory=OptionalEvidence)
     candidate_origins: dict[str, list[str]] = field(default_factory=dict)
     query_row: int | None = None  # reference row of the query itself (structure lookup)
-    query_neighbors: Neighbors = field(init=False)
+    _transfer_neighbors: dict[Aspect, Neighbors] = field(default_factory=dict, init=False)
     _neighbor_cache: dict[int, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
     _direct_cache: dict[int, list[str]] = field(default_factory=dict)
     _visible_cache: dict[tuple, VisibleKnowledge] = field(default_factory=dict)
@@ -45,10 +45,11 @@ class RequestState:
 
     def __post_init__(self) -> None:
         self._excluded_set = frozenset(int(r) for r in self.excluded)
+
+    @cached_property
+    def query_neighbors(self) -> Neighbors:
         k = self.method.candidates.neighbors
-        self.query_neighbors = self.snapshot.vectors.search(
-            self.query_vector[None, :], k, [self._excluded_set]
-        )
+        return self.snapshot.vectors.search(self.query_vector[None, :], k, [self._excluded_set])
 
     # ---------------------------------------------------------------- optional evidence
 
@@ -121,21 +122,54 @@ class RequestState:
         union = labels @ ic + ic[terms].sum() - shared
         return np.clip(shared / np.maximum(union, 1e-12), 0, 1)
 
+    def transfer_neighbors(self, aspect: Aspect) -> Neighbors:
+        if self.knowledge.category(aspect) == Category.PK:
+            return self.query_neighbors
+        if aspect not in self._transfer_neighbors:
+            snap = self.snapshot
+            eligible = snap.aspect_annotated[aspect].copy()
+            eligible[self.excluded] = False
+            rows = np.flatnonzero(eligible)
+            if len(rows) < 2:
+                return self.query_neighbors
+            key = ("whitened", aspect)
+            index = snap.artifact_cache.get(key)
+            if not isinstance(index, WhitenedIndex) or not np.array_equal(index.rows, rows):
+                index = WhitenedIndex.fit(snap.vectors, rows)
+                snap.artifact_cache[key] = index
+            neighbors = index.search(self.query_vector, self.method.candidates.neighbors)
+            if not (neighbors.similarities > 0).any():
+                return self.query_neighbors
+            self._transfer_neighbors[aspect] = neighbors
+        return self._transfer_neighbors[aspect]
+
+    def sequence_vote(
+        self, aspect: Aspect, neighbors: Neighbors, temperature: float
+    ) -> dict[str, float]:
+        rows = neighbors.rows[0]
+        sims = neighbors.similarities[0]
+        keep = (rows >= 0) & (sims > 0) & self.snapshot.aspect_annotated[aspect][rows]
+        if not keep.any():
+            return {}
+        weights = np.exp((sims[keep] - sims[keep].max()) / temperature)
+        return self._votes(aspect, rows[keep], weights)
+
     def transfer(self, aspect: Aspect) -> tuple[dict[str, float], dict[str, float], np.ndarray]:
-        """Vote independently by sequence and observed annotations in the requested aspect."""
+        neighbors = self.transfer_neighbors(aspect)
+        temp = WHITENED_TEMPERATURE if aspect in self._transfer_neighbors else TRANSFER_TEMPERATURE
+        sequence = self.sequence_vote(aspect, neighbors, temp)
+        if self.knowledge.category(aspect) != Category.PK:
+            return sequence, {}, np.empty(0, dtype=np.int64)
+        annotation, matches = self.annotation_vote(aspect)
+        return sequence, annotation, matches
+
+    def annotation_vote(self, aspect: Aspect) -> tuple[dict[str, float], np.ndarray]:
         annotated = self.snapshot.aspect_annotated[aspect]
-        rows = self.query_neighbors.rows[0]
-        sims = self.query_neighbors.similarities[0]
-        keep = (rows >= 0) & (sims > 0) & annotated[rows]
-        sequence = {}
-        if keep.any():
-            weights = np.exp((sims[keep] - sims[keep].max()) / TRANSFER_TEMPERATURE)
-            sequence = self._votes(aspect, rows[keep], weights)
         similarity = self.annotation_similarity
         matches = np.flatnonzero(annotated & (similarity > 0))
         order = np.argsort(-similarity[matches], kind="stable")
         matches = matches[order[: self.method.candidates.neighbors]]
-        return sequence, self._votes(aspect, matches, similarity[matches]), matches
+        return self._votes(aspect, matches, similarity[matches]), matches
 
     def is_excluded(self, row: int) -> bool:
         return row in self._excluded_set

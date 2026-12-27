@@ -12,6 +12,9 @@ from pathlib import Path
 
 import faiss
 import numpy as np
+from scipy.linalg import solve_triangular
+
+from protloom.config import WHITENING_RIDGE
 
 EMBEDDING_DIM = 1024
 
@@ -98,3 +101,36 @@ class VectorIndex:
             rows[i, : len(keep)] = found_rows[i, keep]
             sims[i, : len(keep)] = found_sims[i, keep]
         return Neighbors(rows, sims)
+
+
+@dataclass
+class WhitenedIndex:
+    """Cosine search after regularized whitening of an eligible reference set."""
+
+    rows: np.ndarray
+    mean: np.ndarray
+    cholesky: np.ndarray
+    index: faiss.IndexFlatIP
+
+    @classmethod
+    def fit(cls, vectors: VectorIndex, rows: np.ndarray) -> WhitenedIndex:
+        x = vectors.vectors(rows)
+        mean = x.mean(axis=0)
+        x -= mean
+        covariance = (x.T @ x) / len(rows)
+        covariance.flat[:: vectors.dim + 1] += WHITENING_RIDGE
+        factor = np.linalg.cholesky(covariance)
+        index = faiss.IndexFlatIP(vectors.dim)
+        for start in range(0, len(rows), 4096):
+            block = solve_triangular(factor, x[start : start + 4096].T, lower=True).T
+            block = np.ascontiguousarray(block)
+            faiss.normalize_L2(block)
+            index.add(block)
+        return cls(rows, mean, factor, index)
+
+    def search(self, vector: np.ndarray, k: int) -> Neighbors:
+        q = solve_triangular(self.cholesky, vector - self.mean, lower=True)
+        q = np.ascontiguousarray(q[None], dtype=np.float32)
+        faiss.normalize_L2(q)
+        sims, indices = self.index.search(q, min(k, len(self.rows)))
+        return Neighbors(self.rows[indices], np.clip(sims, -1, 1))

@@ -155,6 +155,10 @@ performance on unseen protein families.
 
 ## Reproduction
 
+This study used the [earlier transfer implementation](https://github.com/yanmazrauf/protloom/tree/1157cf3197dacb76d9368b21df36646346756367).
+Use that revision to reproduce these scores. See the
+[current study](../transfer) for the revised retrieval rule.
+
 Use Python 3.12 and a checkout with the comparator commit in its history.
 Follow the [CAFA5 preparation instructions](../cafa5#reproduction) through
 `python -m research.cafa5 prepare` if the reference is missing. The baseline

@@ -1,10 +1,10 @@
 # ProtLoom
 
 ProtLoom ranks [Gene Ontology (GO)](https://geneontology.org/) terms that
-may be missing from a protein's annotations. For a protein with no known
-functions, it transfers experimental annotations from proteins with similar
-ProtT5 embeddings. When prior annotations are available, it also finds
-proteins that share informative GO terms.
+may be missing from a protein's annotations. It uses experimental
+evidence from proteins with similar ProtT5 embeddings. When the query
+already has annotations in the requested GO aspect, ProtLoom also looks
+for proteins that share informative GO terms.
 
 The service returns separate rankings for **molecular function** (MF),
 **biological process** (BP) and **cellular component** (CC). Each prediction
@@ -12,7 +12,7 @@ lists supporting reference proteins, evidence codes and the contribution
 of each available source. Users can add a term as a hypothesis and compare
 the resulting rankings. Recorded annotations remain distinct from assumptions.
 
-[Method](docs/method.md) · [Evaluation](benchmarks/comparison) ·
+[Method](docs/method.md) · [Evaluation](benchmarks/transfer) ·
 [Local demo](docs/runbook.md#local-demo) · [Public access](docs/runbook.md#public-access)
 
 ## How ProtLoom works
@@ -38,92 +38,80 @@ mapping between a protein, its sequence vector and its annotation rows.
 
 ### From evidence to a ranking
 
-1. **Retrieve sequence neighbors.** Exclude the query and all identical
-   sequences. Search the 128 closest ProtT5 vectors. Keep positive matches
-   with experimental evidence in the requested aspect and give closer
-   matches exponentially more weight.
-2. **Find proteins with related annotations.** Compare known terms across
-   all three aspects using [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4).
-   Shared rare terms contribute more than common ones. Retain up to 128
-   eligible proteins with positive overlap.
-3. **Rank additional terms.** Each group votes for the GO terms its proteins
-   carry, including their ancestors. The score is the mean of the available
-   weighted vote fractions. A protein with no prior annotations receives
-   only sequence votes. The engine excludes known terms, roots and terms
-   contradicted by explicit negative evidence.
+ProtLoom excludes the query and exact sequence matches, then checks each
+GO aspect separately.
 
-Scores express support among the retrieved proteins. They are uncalibrated.
-The [method guide](docs/method.md) gives the equations and filtering rules.
+- **No terms in the requested aspect.** ProtLoom selects reference proteins
+  with experimental evidence in that aspect. It centers and rescales their
+  embeddings to reduce the influence of directions that vary widely across
+  the reference. The same transformation applies to the query. Up to 128
+  neighbors vote for terms in proportion to their similarity weights.
+- **Terms already known in that aspect.** ProtLoom combines two votes.
+  One uses the original ProtT5 vectors. The other uses the overlap between
+  known terms across all three aspects, weighted by their information
+  content with [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4).
+
+Each vote is the fraction of neighbor weight supporting a term. ProtLoom
+averages the available votes and removes known terms, roots and incompatible
+predictions. The scores are uncalibrated. The [method guide](docs/method.md)
+gives the equations and filtering rules.
 
 ## Evaluation
 
-We asked whether transferring labels from proteins with similar annotations
-improves on sequence similarity alone. We also compared ProtLoom with a
-supervised ProtT5 classifier, [ProteInfer](https://elifesciences.org/articles/80942)
-and published predictions for the same [CAFA5 targets](https://doi.org/10.5281/zenodo.22381862).
+We compared ProtLoom with its previous transfer rule and a supervised
+ProtT5 multilayer perceptron (MLP). All three used the same 50,993
+reference vectors. We excluded all study proteins and exact sequence
+matches before fitting the MLP or the retrieval indices.
 
-### Study design
+We distinguish proteins with **no experimental annotations** (NK), those
+with **annotations only in other GO aspects** (LK) and those with **known
+terms in the requested aspect** (PK). Each cell reports **Fmax / MAP**.
+Fmax summarizes precision and recall at the best threshold within an
+aspect. Mean average precision (MAP) rewards ranking newly recorded terms
+early. We average aspects equally.
 
-The held-out set comprised **819 proteins** from human, mouse, rat and
-yeast. They contributed 999 protein–aspect queries and 10,664 new GO
-associations. The 437 proteins used for method selection were excluded.
-We removed all test proteins and exact sequence matches together from the
-local reference, leaving 51,844 records. We reran the production algorithm
-without changing its parameters.
+### Previously unused proteins
 
-Each cell reports **Fmax / MAP**, averaged equally across molecular function,
-biological process and cellular component. Fmax measures precision and
-recall at the best shared threshold within each aspect. Mean average
-precision (MAP) rewards ranking newly recorded terms early. The three
-groups reflect experimental knowledge at the prediction deadline.
+We identified 394 additional proteins in the [CAFA5 archive](https://doi.org/10.5281/zenodo.22381862)
+after screening against earlier targets. Only two queries concerned
+molecular function. We therefore evaluated biological process and cellular
+component on 459 queries from 392 proteins, mostly mouse and human.
 
-| Method | None (NK, 307 queries) | Other aspects only (LK, 340) | Same aspect (PK, 352) |
-| --- | ---: | ---: | ---: |
-| **ProtLoom** | **0.514 / 0.543** | **0.504 / 0.517** | **0.185 / 0.221** |
-| ProtLoom without annotation votes | 0.514 / 0.543 | 0.500 / 0.540 | 0.171 / 0.196 |
-| ProtT5 10-NN | 0.443 / 0.411 | 0.477 / 0.443 | 0.143 / 0.140 |
-| ProtT5 MLP | 0.548 / 0.573 | 0.521 / 0.550 | 0.174 / 0.195 |
-| ProteInfer | 0.461 / 0.416 | 0.489 / 0.456 | 0.172 / 0.165 |
-| ESM–GRU submission | 0.517 / 0.529 | 0.491 / 0.519 | 0.215 / 0.214 |
-| INGA predictions | 0.478 / 0.390 | 0.492 / 0.424 | 0.165 / 0.151 |
-| CAFA5 BLAST | 0.423 / 0.351 | 0.419 / 0.351 | 0.135 / 0.115 |
+| Prior knowledge | Queries | Previous rule | ProtLoom | ProtT5 MLP |
+| --- | ---: | ---: | ---: | ---: |
+| None (NK) | 193 | 0.422 / 0.447 | **0.442 / 0.467** | 0.465 / 0.478 |
+| Other aspects only (LK) | 266 | 0.532 / 0.563 | **0.527 / 0.565** | 0.539 / 0.561 |
 
-ProtLoom and the first three controls used the same local reference.
-We ran ProteInfer with its published weights and rescored archived predictions
-for ESM–GRU, INGA and BLAST. Missing predictions remain in the evaluation.
-Training overlap cannot be ruled out for external methods. The
-[full report](benchmarks/comparison) includes results by species and GO
-aspect, coverage, SPROF-GO and additional controls.
+For NK, ProtLoom improved MAP over the previous rule by **0.020**
+(adjusted interval +0.007 to +0.035). For LK, the difference was
++0.002 (−0.013 to +0.019) and Fmax decreased by 0.005. The MLP had
+higher Fmax in both groups. Neither MAP comparison with the MLP
+established a clear advantage for either method.
 
-### What prior annotations contribute
+### Original test cohort
 
-For the **208 proteins with no experimental annotations**, the ProtT5 MLP
-ranked new terms highest on average. ProtLoom exceeded 10-NN by 0.133 MAP
-and trailed the MLP by 0.029. Only sequence evidence was available to
-ProtLoom in this group. The MLP also led when only other aspects were
-annotated. Both findings held across three training seeds and, for the
-primary MLP run, in each of the four species.
+The original 819 test proteins motivated the revision. These results
+describe the change across all three GO aspects on that familiar cohort.
 
-**Annotation transfer helped when the target aspect already had evidence.**
-Adding the annotation vote increased MAP by 0.025, with the largest observed
-gain in biological process (+0.040). When prior terms belonged only to
-other aspects, the same vote reduced MAP by 0.023. The largest drop was
-in molecular function (−0.076).
+| Prior knowledge | Queries | Previous rule | ProtLoom | ProtT5 MLP |
+| --- | ---: | ---: | ---: | ---: |
+| None (NK) | 307 | 0.515 / 0.543 | **0.532 / 0.562** | 0.538 / 0.565 |
+| Other aspects only (LK) | 340 | 0.504 / 0.517 | **0.509 / 0.557** | 0.515 / 0.548 |
+| Same aspect (PK) | 352 | 0.185 / 0.222 | **0.185 / 0.222** | 0.176 / 0.200 |
 
-![Paired MAP differences between ProtLoom and the sequence-only or supervised controls, with multiplicity-adjusted bootstrap intervals.](benchmarks/comparison/effects.svg)
+The largest LK gain came from molecular function, where MAP rose from
+0.470 to 0.574. The additional cohort was too small in that aspect to
+verify this result. ProtLoom retained the same PK scores on every query.
+The contribution of shared annotations on PK was +0.026 MAP relative
+to the sequence vote alone.
 
-The figure shows ProtLoom minus each control. Intervals use 5,000 paired
-protein bootstrap samples and a Bonferroni correction for 11 MAP comparisons.
-ProtLoom had higher MAP than ProteInfer and 10-NN in all three groups,
-with adjusted intervals above zero. With same-aspect knowledge, ProtLoom's
-MAP advantage over the MLP was uncertain (+0.026, adjusted interval −0.003
-to +0.059). ESM–GRU achieved the highest Fmax in that group (0.215).
-
-This retrospective comparison reuses the [TabICL study's test proteins](benchmarks/ablation).
-That study excluded each query individually and measured the computational
-cost of tabular inference. The present comparison applies a stricter shared
-reference exclusion. Neither study establishes prospective performance
-on unseen protein families.
+The [retrieval study](benchmarks/transfer) reports matched controls,
+candidate coverage, uncertainty and reproduction steps. Both cohorts use
+the same historical release and allow nonidentical reference homologs.
+The [earlier external comparison](benchmarks/comparison) covers ProteInfer,
+ESM–GRU, INGA and other methods. The [TabICL study](benchmarks/ablation)
+documents the decision to use CPU label transfer. Those studies evaluated
+the earlier rule with different reference exclusions.
 
 ## Use ProtLoom
 

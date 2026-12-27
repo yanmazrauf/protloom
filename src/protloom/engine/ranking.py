@@ -4,7 +4,9 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from protloom.config import TRANSFER_TEMPERATURE
 from protloom.data.reference import AnnotationRecord
+from protloom.data.vectors import Neighbors
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
 from protloom.engine.request import RequestState
@@ -54,7 +56,14 @@ def rank_predictions(
     raw_by_go = (
         {c.go_id: float(r) for c, r in zip(candidates, raw, strict=True)} if raw is not None else {}
     )
-    sequence, annotation, matches = state.transfer(aspect)
+    if raw_by_go:
+        # The archived tabular scorer uses the original neighborhoods.
+        neighbors = state.query_neighbors
+        sequence = state.sequence_vote(aspect, neighbors, TRANSFER_TEMPERATURE)
+        annotation, matches = state.annotation_vote(aspect)
+    else:
+        sequence, annotation, matches = state.transfer(aspect)
+        neighbors = state.transfer_neighbors(aspect)
     votes = {
         t: sequence.get(t, 0.0) + annotation.get(t, 0.0)
         for t in sequence.keys() | annotation.keys()
@@ -96,7 +105,7 @@ def rank_predictions(
     )
     order = order[:limit] if limit else order
     names = snap.store.term_names(candidates[i].go_id for i in order)
-    support_rows = _supporting_neighbors(state, [candidates[i] for i in order], matches)
+    support_rows = _supporting_neighbors(state, neighbors, [candidates[i] for i in order], matches)
     eligible_counts = state.eligible_positive_counts(np.array([c.col for c in candidates]))
     predictions = []
     for rank, i in enumerate(order, start=1):
@@ -151,13 +160,17 @@ def rank_predictions(
 
 
 def _supporting_neighbors(
-    state: RequestState, candidates: list[Candidate], matches: np.ndarray, per_term: int = 3
+    state: RequestState,
+    neighbors: Neighbors,
+    candidates: list[Candidate],
+    matches: np.ndarray,
+    per_term: int = 3,
 ) -> dict[int, list[SupportingNeighbor]]:
     """Nearest eligible reference proteins positive for each term, with the evidence
     codes of their annotations that entail it. Observed support, not verification."""
     snap = state.snapshot
-    rows = state.query_neighbors.rows[0]
-    sims = state.query_neighbors.similarities[0]
+    rows = neighbors.rows[0]
+    sims = neighbors.similarities[0]
     if not candidates:
         return {}
     valid = (rows >= 0) & (sims > 0)

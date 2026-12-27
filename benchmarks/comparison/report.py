@@ -56,7 +56,7 @@ def normalize(scores, graph, cols, known, keep):
     return scores[:, keep]
 
 
-def matrices(group, graph, aspect, toi):
+def matrices(group, graph, aspect, toi, *, methods=METHODS, source=sparse_predictions, root=ROOT):
     terms = sorted(
         t
         for t, info in graph.terms.items()
@@ -72,12 +72,12 @@ def matrices(group, graph, aspect, toi):
         if ground[i, known[-1]].any() or not set(c["truth"]) <= toi:
             raise ValueError("Invalid held-out terms")
     ids = [c["accession"] for c in group]
-    for method in METHODS:
+    for method in methods:
         if method in NETWORKS:
-            scores = neural(ROOT / f"{method}.npz", ids, graph, cols)
+            scores = neural(root / f"{method}.npz", ids, graph, cols)
         else:
             scores = np.zeros(ground.shape)
-            for i, pred in enumerate(sparse_predictions(method, group)):
+            for i, pred in enumerate(source(method, group)):
                 for t, value in pred.items():
                     try:
                         term = graph.canonical(t)
@@ -89,8 +89,8 @@ def matrices(group, graph, aspect, toi):
         yield method, normalize(scores, graph, cols, known, keep), ground[:, keep]
 
 
-def write(name, rows):
-    with (DEST / name).open("w", encoding="utf8", newline="") as handle:
+def write(name, rows, dest=DEST):
+    with (dest / name).open("w", encoding="utf8", newline="") as handle:
         writer = csv.DictWriter(handle, rows[0], lineterminator="\n")
         writer.writeheader()
         for row in rows:
