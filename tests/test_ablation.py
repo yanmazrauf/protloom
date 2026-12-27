@@ -29,7 +29,8 @@ def test_ablation_disjointness_and_reported_scores():
     assert not selection & test and not (selection | test) & previous_targets()
     assert len(targets) == len({(r["accession"], r["aspect"]) for r in targets})
     assert all((r["category"] == "NK") == (r["visible"] == "0") for r in targets)
-    readme = Path("README.md").read_text(encoding="utf8")
+    assert "](benchmarks/ablation)" in Path("README.md").read_text(encoding="utf8")
+    readme = (DEST / "README.md").read_text(encoding="utf8")
     for score in scores:
         group = [
             r
