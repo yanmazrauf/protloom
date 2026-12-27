@@ -1,0 +1,16 @@
+split,category,method,queries,fmax,map
+test,NK,protloom,307,0.532465,0.561824
+test,NK,mlp,307,0.538075,0.564745
+test,NK,fusion,307,0.548161,0.570412
+test,LK,protloom,340,0.508606,0.557226
+test,LK,mlp,340,0.51476,0.547737
+test,LK,fusion,340,0.522242,0.556009
+test,PK,protloom,352,0.184995,0.221733
+test,PK,mlp,352,0.175604,0.20003
+test,PK,fusion,352,0.180956,0.212594
+reserve,NK,protloom,193,0.442061,0.467056
+reserve,NK,mlp,193,0.465238,0.477939
+reserve,NK,fusion,193,0.465292,0.480564
+reserve,LK,protloom,266,0.527023,0.564968
+reserve,LK,mlp,266,0.539236,0.561461
+reserve,LK,fusion,266,0.54701,0.570793

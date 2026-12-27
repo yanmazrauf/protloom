@@ -2,6 +2,12 @@
 
 ## Study design
 
+The [MLP study](../benchmarks/fusion) compares the deployed retrieval rule,
+a supervised classifier and an evidence-preserving reranker on six held-out
+species. It uses the same four-species reference as the retrieval study.
+The model weights are research artifacts. The hosted service uses label
+transfer alone.
+
 The [retrieval study](../benchmarks/transfer) tests the current method against
 its predecessor and a newly fitted MLP. A separate reserve of previously
 unused proteins evaluates transfer in biological process and cellular

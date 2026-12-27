@@ -12,7 +12,7 @@ lists supporting reference proteins, evidence codes and the contribution
 of each available source. Users can add a term as a hypothesis and compare
 the resulting rankings. Recorded annotations remain distinct from assumptions.
 
-[Method](docs/method.md) · [Evaluation](benchmarks/transfer) ·
+[Method](docs/method.md) · [Evaluation](#evaluation) ·
 [Local demo](docs/runbook.md#local-demo) · [Public access](docs/runbook.md#public-access)
 
 ## How ProtLoom works
@@ -58,19 +58,52 @@ gives the equations and filtering rules.
 
 ## Evaluation
 
-We compared ProtLoom with its previous transfer rule and a supervised
-ProtT5 multilayer perceptron (MLP). All three used the same 50,993
-reference vectors. We excluded all study proteins and exact sequence
-matches before fitting the MLP or the retrieval indices.
+### Does an MLP improve ProtLoom?
 
-We distinguish proteins with **no experimental annotations** (NK), those
-with **annotations only in other GO aspects** (LK) and those with **known
-terms in the requested aspect** (PK). Each cell reports **Fmax / MAP**.
-Fmax summarizes precision and recall at the best threshold within an
-aspect. Mean average precision (MAP) rewards ranking newly recorded terms
-early. We average aspects equally.
+We held out **4,471 proteins from six additional species** for the
+[MLP study](benchmarks/fusion). None of those species contributed labels
+to the four-species reference. We compared ProtLoom, a supervised ProtT5
+multilayer perceptron (MLP) and a reranker. The reranker retains only terms
+supported by ProtLoom neighbors, then combines 25% transfer support with
+75% neural score. We selected this weight on 437 separate proteins.
 
-### Previously unused proteins
+Each cell reports **Fmax / MAP**. Fmax summarizes precision and recall at
+the best threshold within an aspect. Mean average precision (MAP) rewards
+ranking new terms early. The overall row weights all nine combinations of
+knowledge level and GO aspect equally.
+
+| Prior knowledge | Queries | ProtLoom | MLP | Reranker |
+| --- | ---: | ---: | ---: | ---: |
+| None (NK) | 764 | 0.471 / 0.493 | 0.492 / 0.514 | 0.495 / 0.520 |
+| Other aspects only (LK) | 765 | 0.500 / 0.540 | 0.516 / 0.551 | 0.516 / 0.559 |
+| Same aspect (PK) | 4,242 | 0.217 / 0.256 | 0.220 / 0.253 | 0.224 / 0.260 |
+| **Overall** | **5,771** | **0.396 / 0.430** | **0.409 / 0.439** | **0.412 / 0.446** |
+
+The reranker improved overall MAP by **0.0166** over ProtLoom and
+**0.0073** over the MLP. Both adjusted 97.5% intervals excluded zero.
+Allowing the network to add terms without neighbor support raised MAP by
+a further 0.0007. The supported ranking retains an evidence trail for
+each candidate. It does not explain the neural part of the score.
+Recall at 20 rose from 54.8% for ProtLoom to 56.7% for the reranker.
+
+Median CPU scoring time was 16.9 ms for ProtLoom, 1.4 ms for the MLP and
+20.0 ms for the reranker with cached embeddings. Training the three MLPs
+took 531 seconds. The [report](benchmarks/fusion) covers memory, first
+queries, subgroup results and the evaluation protocol.
+
+**Method choice.** The reranker is the preferred research method for
+balanced ranking accuracy with supporting evidence. The hosted service
+continues to use label transfer. The measured advantage varied by species,
+and the fitted weights belong to the historical research reference.
+The earlier test also showed a loss for same-aspect predictions.
+
+### How the retrieval rule changed
+
+The [retrieval study](benchmarks/transfer) compared the current rule
+with its predecessor on 50,993 reference vectors. All study proteins
+and exact copies were excluded before fitting classifiers and indices.
+
+#### Previously unused proteins
 
 We identified 394 additional proteins in the [CAFA5 archive](https://doi.org/10.5281/zenodo.22381862)
 after screening against earlier targets. Only two queries concerned
@@ -88,7 +121,7 @@ For NK, ProtLoom improved MAP over the previous rule by **0.020**
 higher Fmax in both groups. Neither MAP comparison with the MLP
 established a clear advantage for either method.
 
-### Original test cohort
+#### Original test cohort
 
 The original 819 test proteins motivated the revision. These results
 describe the change across all three GO aspects on that familiar cohort.

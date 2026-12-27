@@ -1,0 +1,41 @@
+{
+  "method": "5425ef73c4d76ea8",
+  "weight": 0.75,
+  "proteins": 4471,
+  "queries": 5771,
+  "positives": 42295,
+  "draws": 5000,
+  "training": {
+    "snapshot": "0d49cd6e06fdd1f1c341413330a6f73e5e75f7cf09853947994de12c7365bb6b",
+    "reference": 50993,
+    "threads": 5,
+    "seed": 0,
+    "MF": {
+      "proteins": 24482,
+      "outputs": 4675,
+      "wall_s": 139.78450670000166,
+      "cpu_s": 624.59375,
+      "bytes": 11893804,
+      "sha256": "8b2bea2792ee6f130f92317e38021b2461982bc241d869e5b21d0082d8d31536"
+    },
+    "BP": {
+      "proteins": 25423,
+      "outputs": 14645,
+      "wall_s": 345.4300727000227,
+      "cpu_s": 1646.796875,
+      "bytes": 32751044,
+      "sha256": "1be2e58d6f7418f1cb513eced0efab8dbd6a2fe853845faa81f58a015c21ed37"
+    },
+    "CC": {
+      "proteins": 25907,
+      "outputs": 1907,
+      "wall_s": 46.132595899980515,
+      "cpu_s": 228.921875,
+      "bytes": 6103148,
+      "sha256": "9a5ee0c669e018b0373cc02068e20c3a5a4ce920e6be70a9160f1633226c2b02"
+    },
+    "peak_mib": 964.27734375
+  },
+  "cases": "35d69c050b9ac6a13d9cdd971d99ecb464044caefe3f747a6d22dec1a8eaf218",
+  "vectors": "596cbc76b8e4d7d13a053e6066582308337e2573620da4ddc9d1d3c921124064"
+}

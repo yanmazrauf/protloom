@@ -12,7 +12,7 @@ from protloom.data.vectors import normalize_vectors
 from protloom.ontology import Aspect
 
 
-def fit(x, labels, queries, *, seed=0):
+def train_model(x, labels, *, seed=0):
     """A fixed training schedule keeps evaluation labels out of model selection."""
     torch.manual_seed(seed)
     hidden = 512
@@ -39,8 +39,13 @@ def fit(x, labels, queries, *, seed=0):
             loss = objective(model(train[idx]), y)
             loss.backward()
             optimizer.step()
+    return model.eval(), mu, sd
+
+
+def fit(x, labels, queries, *, seed=0):
+    model, mu, sd = train_model(x, labels, seed=seed)
     with torch.inference_mode():
-        return model.eval()((torch.from_numpy(queries) - mu) / sd).sigmoid().numpy()
+        return model((torch.from_numpy(queries) - mu) / sd).sigmoid().numpy()
 
 
 def main():
