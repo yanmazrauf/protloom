@@ -1,5 +1,5 @@
-# Prepare ProtLoom reference data and models on Modal. Select smoke, publish, research,
-# pilot or deploy explicitly when needed.
+# Prepare ProtLoom reference data and models on Modal. Select smoke, publish, research
+# or deploy explicitly when needed.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deployment\cloud.ps1 -ConfirmBudget -Only deploy
@@ -8,7 +8,7 @@
 #
 # -Only takes the stage names below. An unknown name stops the run (exit 2).
 # The test stage runs locally. Modal stages require -ConfirmBudget.
-# The optional evidence stages (structures, evidence-pilot) run only when named in -Only.
+# The optional structures stage runs only when named in -Only.
 # Output goes to data\cloud\
 # (git-ignored): run-<time>.log plus one JSON file per Modal step. Secrets are never
 # written to the log; the endpoint access token is stored in data\cloud\access-token.txt.
@@ -71,8 +71,8 @@ function Set-RuntimeSecret([bool]$EnablePrediction) {
 }
 
 $LocalStages    = @("test")
-$MeteredStages  = @("setup", "models", "data", "train-mlp", "smoke", "publish", "research", "pilot",
-                    "structures", "evidence-pilot", "deploy")
+$MeteredStages  = @("setup", "models", "data", "train-mlp", "smoke", "publish", "research",
+                    "structures", "deploy")
 $AllStages      = $LocalStages + $MeteredStages
 
 function Invoke-Modal([string]$Name, [string]$Arguments) {
@@ -135,7 +135,7 @@ if ($selected -contains "setup") {
     Write-Log "secret protloom-runtime set (prediction disabled until the smoke test passes)"
 }
 
-# Data, models, smoke test and research pilot
+# Data, models, smoke test and publication
 if ($selected -contains "models")   { Invoke-Modal "download-models" "--action download-models" }
 if ($selected -contains "data")     { Invoke-Modal "build-snapshot" ("--action build-snapshot --subset " + $Subset) }
 if ($selected -contains "data" -and $selected -notcontains "publish") {
@@ -151,20 +151,8 @@ if ($selected -contains "smoke") {
 }
 if ($selected -contains "publish")  { Invoke-Modal "publish" ("--action publish --snapshot-id " + $PublishSnapshot) }
 if ($selected -contains "research") { Invoke-Modal "build-research" ("--action build-research --subset " + $Subset + " --cutoff " + $ResearchCutoff) }
-if ($selected -contains "pilot")    {
-    Invoke-Modal "pilot" "--action pilot"
-    Invoke-Modal "evaluate" "--action evaluate"
-    Invoke-Logged "pilot-results" "uv run modal volume get --force protloom-data results/pilot1-yeast-feature-v2 data/cloud/" -AllowFailure | Out-Null
-}
-
 # Optional evidence research
 if ($selected -contains "structures") { Invoke-Modal "build-structures" "--action build-structures --snapshot-id afdb-yeast-v1" }
-if ($selected -contains "evidence-pilot") {
-    Invoke-Modal "evidence-pilot" "--action pilot --config pilot-yeast-evidence-modal.toml"
-    Invoke-Modal "evidence-evaluate" "--action evaluate --config pilot-yeast-evidence-modal.toml"
-    Invoke-Logged "evidence-results" "uv run modal volume get --force protloom-data results/pilot1-yeast-evidence-feature-v2 data/cloud/" -AllowFailure | Out-Null
-}
-
 # Private deployment
 if ($selected -contains "deploy") {
     $status = 0

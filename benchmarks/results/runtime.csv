@@ -1,0 +1,6 @@
+method,proteins,queries,seconds,ms_per_protein
+protloom,360,444,118.2367,328.435
+transfer,360,444,97.6027,271.119
+mlp,360,444,13.2274,36.743
+diamond,360,444,14.6205,40.613
+proteinfer,360,444,117.8017,327.227

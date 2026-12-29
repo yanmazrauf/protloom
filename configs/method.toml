@@ -1,4 +1,4 @@
-# Production label transfer. The research comparator uses the Python defaults.
+# Transfer settings for the deployed neural reranker.
 
 [evidence]
 # "experimental": EXP/IDA/IPI/IMP/IGI/IEP and high-throughput HTP/HDA/HMP/HGI/HEP.

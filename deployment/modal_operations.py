@@ -15,7 +15,6 @@ import modal
 
 DATA = "/data"
 REPO = Path(__file__).resolve().parents[1]
-PILOT_GPU, PILOT_TIMEOUT_S = "L4", 6 * 3600
 
 app = modal.App("protloom-operations")
 volume = modal.Volume.from_name("protloom-data")
@@ -365,50 +364,6 @@ def smoke(accession: str = "", snapshot_id: str = "") -> dict:
 
 @app.function(
     image=ops_image,
-    gpu=PILOT_GPU,
-    volumes={DATA: volume},
-    cpu=4.0,
-    memory=32768,
-    max_containers=1,
-    timeout=PILOT_TIMEOUT_S,
-    retries=0,
-)
-def pilot(config_name: str = "pilot-yeast-modal.toml") -> dict:
-    """Research pilot predictions with the shared engine and real TabICL (GPU).
-
-    Progress is committed to the volume every 10 targets; rerunning resumes."""
-    from research.runner import RunConfig, run
-
-    config = RunConfig.load(Path("/root/research/configs") / config_name, base=Path("/root"))
-    out = run(config, checkpoint=volume.commit)
-    volume.commit()
-    manifest = json.loads((out / "run.json").read_text())
-    keys = ("status_counts", "method_seconds", "model", "lightgbm_training", "targets")
-    return {k: manifest[k] for k in keys}
-
-
-@app.function(
-    image=ops_image,
-    volumes={DATA: volume},
-    cpu=4.0,
-    memory=16384,
-    max_containers=1,
-    timeout=3 * 3600,
-    retries=0,
-)
-def evaluate(config_name: str = "pilot-yeast-modal.toml") -> dict:
-    """Official CAFA-PK evaluation, diagnostics and bootstrap of a finished pilot (CPU)."""
-    from research.evaluation import evaluate_run
-    from research.runner import RunConfig
-
-    config = RunConfig.load(Path("/root/research/configs") / config_name, base=Path("/root"))
-    report = evaluate_run(config.output, config)
-    volume.commit()
-    return report
-
-
-@app.function(
-    image=ops_image,
     gpu="L4",
     cpu=4.0,
     memory=32768,
@@ -445,8 +400,6 @@ COSTLY = {
     "build-research",
     "build-structures",
     "smoke",
-    "pilot",
-    "evaluate",
 }
 
 
@@ -473,7 +426,6 @@ def main(
     accession: str = "",
     confirm_budget: bool = False,
     out: str = "",
-    config: str = "pilot-yeast-modal.toml",
     go_release: str = "",
 ) -> None:
     if action in COSTLY and not confirm_budget:
@@ -487,10 +439,6 @@ def main(
         result = train_mlp.remote(snapshot_id)
     elif action == "smoke":
         result = smoke.remote(accession, snapshot_id)
-    elif action == "pilot":
-        result = pilot.remote(config)
-    elif action == "evaluate":
-        result = evaluate.remote(config)
     elif action == "build-structures":
         result = build_structures.remote(snapshot_id)
     else:

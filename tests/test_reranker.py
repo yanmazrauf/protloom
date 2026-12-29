@@ -143,8 +143,7 @@ def test_serving_route_excludes_every_training_copy(snapshot):
 
 
 def test_production_weight_and_fold_counts():
-    selected = json.loads(Path("benchmarks/fusion/selection.json").read_text())
-    assert selected["weight"] == MLP_WEIGHT
+    assert MLP_WEIGHT == 0.75
     models = json.loads(Path("deployment/model-manifest.json").read_text())["models"]
     for aspect in Aspect:
         head = models[model_key(aspect, None)]

@@ -145,17 +145,13 @@ the transfer vote. They cannot explain the network's internal features.
 
 ## Evaluation and scope
 
-The [six-species study](../benchmarks/fusion) evaluated the combined rule
-using a historical reference that excluded the test species. The
-[retrieval study](../benchmarks/transfer) isolates transfer. The
-[TabICL comparison](../benchmarks/ablation) records an earlier experiment.
-The public worker uses stored vectors and NumPy inference on CPU.
+The [evaluation](../benchmarks) compares the frozen service weights with
+the MLP and transfer components, ProteInfer and DIAMOND. The public worker
+uses stored vectors and NumPy inference on CPU.
 
 The reference may lack annotations for a valid function. Shared domains,
 prior curation and differences in study intensity affect retrieval.
-The [evaluation guide](evaluation.md) separates results by initial annotation
-status and identifies prior studies. See [data provenance](provenance.md)
-for model and reference sources.
+See [data provenance](provenance.md) for model and reference sources.
 
 ## Implementation boundaries
 

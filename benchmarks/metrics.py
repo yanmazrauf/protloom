@@ -36,10 +36,6 @@ def average_precision(scores, truth):
     return float(np.sum(np.diff(hits, prepend=0) * hits / (ends + 1)) / truth.sum())
 
 
-def interval(samples):
-    return [round(float(x), 5) for x in np.quantile(samples, [0.025, 0.975])]
-
-
 def resample_weights(clusters, draws=DRAWS):
     """Sample sequence clusters and keep all their accessions together."""
     unique, inverse = np.unique(clusters, return_inverse=True)

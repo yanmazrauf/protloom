@@ -71,7 +71,7 @@ one model uses all eligible rows and five models each omit a different
 group of sequences. If a query sequence contributed labels in that aspect,
 ProtLoom selects the model that excluded its group. Identical sequences
 share a group even when their accessions differ. Otherwise the full model
-applies. All 18 models run on CPU using stored embeddings.
+applies. The service runs one of six models per requested aspect on CPU, using stored embeddings.
 
 | Full model | Training proteins | GO outputs |
 | --- | ---: | ---: |
@@ -85,92 +85,76 @@ the model bundle and the classifier used for each aspect.
 
 ## Evaluation
 
-### Does neural reranking improve label transfer?
+### Frozen models on later experimental annotations
 
-We held out **4,471 proteins from six additional species** for the
-[CAFA5 study](benchmarks/fusion). None of those species contributed labels
-to the four-species reference. We compared transfer alone, an MLP alone
-and the complete ProtLoom ranking. We selected the 75% MLP weight on 437
-separate proteins. Each query pairs one protein with one GO aspect.
+We evaluated the deployed weights without refitting. The main comparison
+used **354 proteins from 11 species**, including 121 human and 107 mouse
+proteins. These yielded 438 protein–aspect queries and 4,236 new GO
+associations after propagation. We excluded prior study targets and
+sequences with more than one vector in the reference.
 
-Each cell reports **Fmax / MAP**. Fmax summarizes precision and recall at
-the best threshold within an aspect. Mean average precision (MAP) rewards
-ranking new terms early. The overall row weights all nine combinations of
-knowledge level and GO aspect equally.
+We compared the July and December 2026 [GOA releases](https://www.ebi.ac.uk/GOA/downloads)
+and retained new experimental annotations dated 6 August through 1 December.
+The training labels for these species end on 28 April. **This is a
+retrospective comparison.** The Swiss-Prot sequence collection and training
+labels for another species overlap the observation window. The complete
+reference was frozen on 3 December and the MLPs were fitted on 27 December.
 
-| Prior knowledge | Queries | Transfer | MLP | ProtLoom |
+| Method | MAP | Fmax | Recall at 20 | CPU ms per protein |
 | --- | ---: | ---: | ---: | ---: |
-| None (NK) | 764 | 0.471 / 0.493 | 0.492 / 0.514 | 0.495 / 0.520 |
-| Other aspects only (LK) | 765 | 0.500 / 0.540 | 0.516 / 0.551 | 0.516 / 0.559 |
-| Same aspect (PK) | 4,242 | 0.217 / 0.256 | 0.220 / 0.253 | 0.224 / 0.260 |
-| **Overall** | **5,771** | **0.396 / 0.430** | **0.409 / 0.439** | **0.412 / 0.446** |
+| **ProtLoom** | **0.3977** | **0.4230** | **50.2%** | 328.4 |
+| Transfer alone | 0.3976 | 0.4076 | 49.1% | 271.1 |
+| ProtT5 MLP alone | 0.2991 | 0.3456 | 48.1% | 36.7 |
+| [ProteInfer](https://pmc.ncbi.nlm.nih.gov/articles/PMC10063232/) | 0.2922 | 0.3427 | 42.8% | 327.2 |
+| [DIAMOND](https://doi.org/10.1038/s41592-021-01101-x) label transfer | 0.2856 | 0.3754 | 39.0% | 40.6 |
 
-ProtLoom improved overall MAP by **0.0166** over transfer and
-**0.0073** over the MLP. Both adjusted 97.5% intervals excluded zero.
-Allowing the network to add terms without neighbor support raised MAP by
-a further 0.0007. The supported ranking retains an evidence trail for
-each candidate. It does not explain the neural part of the score.
-Recall at 20 rose from 54.8% for transfer to 56.7% for ProtLoom.
+Mean average precision (MAP) measures how early new terms appear in the
+ranking. Recall at 20 measures the fraction recovered in the first 20
+positions. Both average over queries. Fmax averages the best protein-level
+F1 in each GO aspect. All methods use the same mask for previously known
+terms. Without masking terms known only to external sources, ProtLoom’s
+top 20 recovered **47.4%** of new terms.
 
-Median CPU scoring time was 16.9 ms for transfer, 1.4 ms for the MLP and
-20.0 ms for ProtLoom with cached embeddings. Training the three MLPs
-took 531 seconds. The [report](benchmarks/fusion) covers memory, first
-queries, subgroup results and the evaluation protocol.
+ProtLoom gained 0.0986 MAP over the MLP, 0.1055 over ProteInfer and 0.1121
+over DIAMOND. All three adjusted paired intervals excluded zero.
+**The gain over transfer alone was inconclusive** (ΔMAP +0.0001,
+98.75% interval −0.0174 to +0.0167). Neural reranking increased mean CPU
+time by 21% and improved recall at 20 by 1.1 percentage points.
 
-**Scope.** These results measure the ranking method on a historical
-reference. The service uses independently fitted Swiss-Prot weights.
-Its accuracy and end-to-end latency require separate evaluation. Gains
-varied by species, and the earlier cohort showed a loss for same-aspect
-predictions.
+Times cover all 360 proteins across both studies on one CPU with three
+threads. ProtT5 methods reuse stored embeddings. The two transfer methods
+also assemble supporting evidence. These are single-run scoring times,
+excluding training, network calls and service startup.
 
-### How the retrieval rule changed
+### How much was known about each protein?
 
-The [retrieval study](benchmarks/transfer) compared the transfer component
-with its predecessor on 50,993 reference vectors. All study proteins
-and exact copies were excluded before fitting classifiers and indices.
+The table reports MAP. We determined prior knowledge from both the
+reference and earlier experimental records. A protein missing from the
+service’s annotation table may already have been studied elsewhere.
 
-#### Previously unused proteins
+| Prior experimental knowledge | Queries | ProtLoom | Transfer | MLP | ProteInfer | DIAMOND |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| None (NK) | 115 | **0.4990** | 0.4793 | 0.3763 | 0.3228 | 0.2906 |
+| Other GO aspects only (LK) | 107 | **0.5863** | 0.5753 | 0.4422 | 0.4537 | 0.4211 |
+| Same GO aspect (PK) | 216 | 0.2503 | **0.2661** | 0.1871 | 0.1959 | 0.2159 |
 
-We identified 394 additional proteins in the [CAFA5 archive](https://doi.org/10.5281/zenodo.22381862)
-after screening against earlier targets. Only two queries concerned
-molecular function. We therefore evaluated biological process and cellular
-component on 459 queries from 392 proteins, mostly mouse and human.
+Of the 245 proteins without experimental labels in the service reference,
+**84** also lacked experimental labels in the baseline sources. ProtLoom
+had higher MAP than transfer alone in NK and LK, and lower MAP in PK.
+These subgroup comparisons are descriptive.
 
-| Prior knowledge | Queries | Previous rule | Transfer | ProtT5 MLP |
-| --- | ---: | ---: | ---: | ---: |
-| None (NK) | 193 | 0.422 / 0.447 | **0.442 / 0.467** | 0.465 / 0.478 |
-| Other aspects only (LK) | 266 | 0.532 / 0.563 | **0.527 / 0.565** | 0.539 / 0.561 |
+### Annotations after the reference freeze
 
-For NK, transfer improved MAP over the previous rule by **0.020**
-(adjusted interval +0.007 to +0.035). For LK, the difference was
-+0.002 (−0.013 to +0.019) and Fmax decreased by 0.005. The MLP had
-higher Fmax in both groups. Neither MAP comparison with the MLP
-established a clear advantage for either method.
+The [29 December PomBase release](https://www.pombase.org/data/annotations/Gene_ontology/)
+yielded six eligible *Schizosaccharomyces pombe* proteins with 57 new
+biological process associations after 3 December. ProteInfer reached
+0.3341 MAP, transfer 0.3018, ProtLoom 0.2699, DIAMOND 0.2037 and the MLP
+0.2014. All six lacked labels in the service reference but had prior
+experimental records in PomBase. This sample is too small to establish
+a ranking. No eligible label in either panel postdated model fitting.
+Prospective validation of the deployed models remains open.
 
-#### Original test cohort
-
-The original 819 test proteins motivated the revision. These results
-describe the change across all three GO aspects on that familiar cohort.
-
-| Prior knowledge | Queries | Previous rule | Transfer | ProtT5 MLP |
-| --- | ---: | ---: | ---: | ---: |
-| None (NK) | 307 | 0.515 / 0.543 | **0.532 / 0.562** | 0.538 / 0.565 |
-| Other aspects only (LK) | 340 | 0.504 / 0.517 | **0.509 / 0.557** | 0.515 / 0.548 |
-| Same aspect (PK) | 352 | 0.185 / 0.222 | **0.185 / 0.222** | 0.176 / 0.200 |
-
-The largest LK gain came from molecular function, where MAP rose from
-0.470 to 0.574. The additional cohort was too small in that aspect to
-verify this result. Transfer retained the same PK scores on every query.
-The contribution of shared annotations on PK was +0.026 MAP relative
-to the sequence vote alone.
-
-The [retrieval study](benchmarks/transfer) reports matched controls,
-candidate coverage, uncertainty and reproduction steps. Both cohorts use
-the same historical release and allow nonidentical reference homologs.
-The [earlier external comparison](benchmarks/comparison) covers ProteInfer,
-ESM–GRU, INGA and other methods. The [TabICL study](benchmarks/ablation)
-documents the choice of transfer over TabICL. Those studies evaluated
-the earlier rule with different reference exclusions.
+[Protocol and reproduction](benchmarks) · [Results by species and aspect](benchmarks/results/scores.csv) · [Query-level data](benchmarks/results/queries.csv) · [Runtime](benchmarks/results/runtime.csv)
 
 ## Use ProtLoom
 
@@ -195,6 +179,6 @@ Local deployments can also accept a sequence in plain text or FASTA format.
 
 - [MLP training](src/protloom/training.py) and [model selection and inference](src/protloom/mlp.py)
 - [Prediction engine](src/protloom/engine), [reference data](src/protloom/data) and [method settings](configs/method.toml)
-- [Study design and software checks](docs/evaluation.md), [experiments](research) and [tests](tests)
+- [Evaluation protocol](benchmarks), [results](benchmarks/results) and [software tests](tests)
 - [MCP service](src/protloom/mcp), [analysis view](ui) and [deployment](deployment)
 - [Data sources, model provenance and licensing](docs/provenance.md)

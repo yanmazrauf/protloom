@@ -27,7 +27,7 @@ Resource ceilings in `deployment/modal_app.py` (candidates; profile before publi
 ## Scripted path (Windows)
 
 `-Only` selects stages by name (`test, setup, models, data, train-mlp, smoke, publish, research,
-pilot, structures, evidence-pilot, deploy`). The `test` stage runs locally. Modal stages
+structures, deploy`). The `test` stage runs locally. Modal stages
 require `-ConfirmBudget`.
 
 `deployment/cloud.ps1` runs `test`, `setup` and `data` by default.
@@ -35,7 +35,7 @@ A failed check stops the run. Both `test` and `deploy` build a fresh UI bundle.
 The browser tests require Chrome. Review
 `data/cloud/build-snapshot.json`, then select `-Only "train-mlp,smoke,publish" -PublishSnapshot <id>`
 to train, check and publish the candidate. Omit `train-mlp` for a completed bundle. For an already verified
-candidate, use `-Only publish -PublishSnapshot <id>`. Run research, pilot and deploy as
+candidate, use `-Only publish -PublishSnapshot <id>`. Run research and deploy as
 explicitly selected stages. The script records the steps in `data/cloud/run-*.log`.
 
 ```powershell
@@ -91,15 +91,13 @@ the actual weights. A rollback also needs a matching model bundle.
 
 ```powershell
 uv run modal run deployment/modal_operations.py --action build-structures --snapshot-id afdb-yeast-v1 --confirm-budget
-uv run modal run deployment/modal_operations.py --action pilot --config pilot-yeast-evidence-modal.toml --confirm-budget
-uv run modal run deployment/modal_operations.py --action evaluate --config pilot-yeast-evidence-modal.toml --confirm-budget
 ```
 
-Or `deployment\cloud.ps1 -ConfirmBudget -Only structures,evidence-pilot`. `build-structures` runs on CPU
+Or `deployment\cloud.ps1 -ConfirmBudget -Only structures`. `build-structures` runs on CPU
 (8 vCPU, at most 4 h), fetches AlphaFold DB models for the active snapshot (cached on the
 volume). The job selects at most 256 public accessions in canonical order and writes
 to `research/artifacts/structure/<version>`. Product use requires separate validation
-and product approval. The example evidence pilot uses the retrospective research mode.
+and product approval.
 
 ## 3. Deploy the private endpoint
 
@@ -295,7 +293,7 @@ against the snapshot.
 
 ## Research checkpoint
 
-The [TabICL comparison](../benchmarks/ablation) requires the pinned checkpoint.
+The optional offline TabICL comparator requires the pinned checkpoint.
 The downloader verifies the SHA-256 digest.
 
 ```powershell

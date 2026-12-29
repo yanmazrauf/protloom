@@ -1,0 +1,42 @@
+{
+  "files": {
+    "pom.tsv": "ddb88eeea9f78cadbcd6476fd76a5ac442a216d53d2246013664f2d317c722a6",
+    "pom0.gz": "5852350e768073a1f5324edd468e5bb8ab911637c744375897b3828f419d255d",
+    "pom.gz": "68769a9060999e6a486895267476e9980e1dd5f32126b1d22f4a16a97f631d5e",
+    "goa_human.gaf.238.gz": "92504b0208fc37d1b652beaab883298c169b0be342888b91924975a49778cfdb",
+    "human.gaf.gz": "f89605b89a8692e9d5afd20cd12323f646666636ab3e72b314e253fce552f5fe",
+    "goa_mouse.gaf.224.gz": "ea4b424447f6000a163c5a6742ebb326a02feeb0bdb64382f83a2159deb06e01",
+    "mouse.gaf.gz": "38f2e661b7e78ba5c554b16b407b0cf0f61a9b61dc3d1d28c8f7fae301f2ca6a",
+    "goa_rat.gaf.224.gz": "a17cfaffc2cd3e85e4ed5511ab4d0499d1d626a4a6d654ad8886e65b4135a5f1",
+    "rat.gaf.gz": "5328e95aa7c541a7ec91e45f6fa9e80c678005e1b4f5dd22b86ee8072bfa9fe2",
+    "goa_cow.gaf.201.gz": "0216e6ea719bd917b66aa03f6acc3667dfda296e233dea3e36ef24f467a40e10",
+    "cow.gaf.gz": "edeff95a0cd4f08f422d6a54a6568f0aac7654f196299991c72534b5cdd89644",
+    "goa_zebrafish.gaf.211.gz": "56246774f49254c704f75f4b558332477a9d7d8bb3784794a056c27e77551e53",
+    "zebrafish.gaf.gz": "d797699cb778a56892e4b3334fbded41ae6b806a0d50101c3a74cc65386290f7",
+    "goa_chicken.gaf.208.gz": "84253dbed22b1e20717ab81c0883f097b0bfb61f4fe9412caf121138fc16fe61",
+    "chicken.gaf.gz": "6e970cfdeec427354037994c263c29a7e468b0fbfd136da86067c3c6e1454639",
+    "goa_arabidopsis.gaf.211.gz": "39f290f87d58e541d6b511a41a093aa8f7735a9f407a6e78abba0a1e1505246d",
+    "arabidopsis.gaf.gz": "7134d4def7d898a01115cfa1d3bae0b979170dd805b1311587fea1458569e8fe",
+    "goa_fly.gaf.139.gz": "d9e3ec3a6f822ae255a66d55158747b2cee4d7c0359dfb1fafaf2bd92247bd50",
+    "fly.gaf.gz": "1d8dc1807aa2d3d1d938db4c67760c29b4afa369cc0b5ec6a2ff3372c9378713",
+    "goa_worm.gaf.139.gz": "e8ac5735ccfd3d63bb467278ce0586c6464bf724fff17ee681070f50c051e407",
+    "worm.gaf.gz": "98112da269d6bb7459aab4337c1b662bb2fdf266eed18a16a9b131d8049185b6",
+    "goa_dog.gaf.138.gz": "71fa8b2c59dffe09120b942d25203de0656273dad551f38140ce353ef01d6101",
+    "dog.gaf.gz": "a5ee19267128b2f2b0c19ae3032244b1d770ed3376bbe6760fb7f54f4601e1bc",
+    "goa_pig.gaf.139.gz": "48ce7767b40351ce8aa53f6b12bcdfa96809b0614e34e01c5781a64ff943f081",
+    "pig.gaf.gz": "838fa81b679979861b20f84c9aa33d84461460bde1418758e462623af3c41cda",
+    "goa_dicty.gaf.139.gz": "decac91f1aae9f09d1098435abbfc8e0cdaaf3e69103400a4153d92ce6d97f98",
+    "dicty.gaf.gz": "b918af875491becdecc8e253ab00250e305a1f2727dc4ef4361c577d558e4b21"
+  },
+  "excluded_sha256": "c9bcbee3f832e41b23b243c9a52cd962a545b5eedfe9f38e99d822958ffb44ea",
+  "audit": {
+    "unmapped_records": 238,
+    "prior_queries": 678,
+    "taxon_mismatch": 26,
+    "nonunique_sequences": 1121
+  },
+  "cases_sha256": "97036c900a5f381a0b3f3833ad7f9c4c05c3f7b5cd79898e765469a5d5a67da0",
+  "bundle_sha256": "d1460d9da46edd6f3c308a16a585ed551687ab37694f53622b8d18df0fcf994f",
+  "proteins": 360,
+  "queries": 444
+}

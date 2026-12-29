@@ -1,7 +1,7 @@
 """Derive a controlled temporal benchmark (targets/known/ground truth) from a later GAF.
 
     uv run python -m research.datasets.prepare --gaf LATER.gaf.gz --snapshot SNAPSHOT_DIR \
-        --cutoff 2023-01-01 --end 2024-06-30 --out data/benchmarks/pilot1
+        --cutoff 2023-01-01 --end 2024-06-30 --out data/benchmarks/temporal
 """
 
 from __future__ import annotations

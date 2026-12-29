@@ -1,12 +1,7 @@
-import csv
-import json
-from pathlib import Path
-
 import numpy as np
 import pytest
 
-from benchmarks.transfer.cohort import DEST
-from protloom.config import WHITENING_RIDGE, MethodConfig
+from protloom.config import WHITENING_RIDGE
 from protloom.data.vectors import VectorIndex, WhitenedIndex, build_index, normalize_vectors
 from protloom.engine.ranking import rank_predictions
 from protloom.ontology import Aspect
@@ -62,41 +57,3 @@ def test_cross_aspect_evidence_does_not_dilute_sequence_support(snapshot, method
         changed.transfer(aspect)
         assert snapshot.artifact_cache[key] is not cached
         assert cached.rows[0] not in snapshot.artifact_cache[key].rows
-
-
-def test_transfer_report_matches_held_out_predictions():
-    info = json.loads((DEST / "manifest.json").read_text())
-    assert info["method"] == MethodConfig().transfer_fingerprint()
-    with (DEST / "targets.csv").open() as handle:
-        cases = list(csv.DictReader(handle))
-    with (DEST / "scores.csv").open() as handle:
-        scores = list(csv.DictReader(handle))
-    prior = {r["accession"] for r in cases if r["split"] != "reserve"}
-    reserve = {r["accession"] for r in cases if r["split"] == "reserve"}
-    assert not prior & reserve and len(reserve) == 394
-    assert len(cases) == info["queries"] == len({(r["accession"], r["aspect"]) for r in cases})
-    assert all(r["previous"] == r["protloom"] for r in cases if r["category"] == "PK")
-    assert len([r for r in scores if r["confidence"] == "0.9875"]) == 4
-    readme = Path("README.md").read_text(encoding="utf8")
-    for r in scores:
-        group = [
-            c
-            for c in cases
-            if c["split"] == r["split"]
-            and c["category"] == r["category"]
-            and r["aspect"] in (c["aspect"], "mean")
-            and not (c["split"] == "reserve" and c["aspect"] == "MF")
-        ]
-        assert int(r["queries"]) == len(group)
-        values = [
-            np.mean([float(c[r["method"]]) for c in group if c["aspect"] == a])
-            for a in {c["aspect"] for c in group}
-        ]
-        assert float(r["map"]) == pytest.approx(np.mean(values), abs=1.1e-6)
-        if (
-            r["aspect"] == "mean"
-            and r["split"] != "selection"
-            and r["category"] != "PK"
-            and r["method"] in ("protloom", "previous", "mlp")
-        ):
-            assert f"{float(r['fmax']):.3f} / {float(r['map']):.3f}" in readme

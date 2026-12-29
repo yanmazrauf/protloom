@@ -1,4 +1,4 @@
-"""Config-driven, resumable experiment runner over the production scientific engine.
+"""Config-driven, resumable experiment runner for offline comparator studies.
 
 Research mode loads an explicit snapshot directory (never ``active_version.json``),
 constructs no live biological provider and refuses product snapshots. Every target and
@@ -7,7 +7,7 @@ method yields either predictions or a recorded failure; nothing is skipped silen
 Usage::
 
     uv run --extra model --group research python -m research.runner \
-        --config research/configs/pilot.toml [--evaluate]
+        --config <study.toml> [--evaluate]
 """
 
 from __future__ import annotations

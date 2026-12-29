@@ -30,8 +30,6 @@ def test_costly_actions_require_explicit_budget_confirmation():
         "build-research",
         "build-structures",
         "smoke",
-        "pilot",
-        "evaluate",
     } == modal_operations.COSTLY
     with pytest.raises(SystemExit, match="confirm-budget"):
         modal_operations.main.info.raw_f(action="build-snapshot")

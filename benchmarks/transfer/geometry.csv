@@ -1,4 +1,0 @@
-aspect,queries,reference,mean_eligible,top10_variance,transformed_top10_variance
-MF,187,24482,68.524064,0.411505,0.036993
-BP,241,25423,68.037344,0.410695,0.036484
-CC,219,25907,65.105023,0.405782,0.035844
