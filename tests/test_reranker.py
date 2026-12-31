@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from protloom.data.snapshots import SnapshotRegistry, sha256_file
-from protloom.inference import PredictionRequest, run_prediction
+from protloom.inference import KnownTermIn, PredictionRequest, run_prediction
 from protloom.mlp import (
     FOLDS,
     MLP_WEIGHT,
@@ -151,3 +151,26 @@ def test_production_weight_and_fold_counts():
         assert sum(h["rows"] for h in held_out) == (FOLDS - 1) * head["rows"]
         assert all(h["outputs"] <= head["outputs"] for h in held_out)
     assert all(h["max_error"] < 1e-5 for h in models.values())
+
+
+def test_only_visible_aspect_skips_network(bundle, reference_root, snapshot, method, model_dir):
+    term = next(
+        str(snapshot.term_ids[i])
+        for i in snapshot.labels.direct[0].indices
+        if snapshot.term_aspect[i] == Aspect.MF
+    )
+    request = bundle.model_copy(update={"known": [KnownTermIn(go_id=term, reliability=1.0)]})
+    for path in model_path(model_dir, snapshot).glob("MF-*.npz"):
+        path.unlink()
+    result = run_prediction(request, SnapshotRegistry(reference_root), method, model_dir=model_dir)
+    assert result.status == Status.OK and len(result.aspects) == 3
+    for group in result.aspects:
+        assert group.predictions
+        if group.aspect == Aspect.MF:
+            assert group.mlp_head is None
+            for prediction in group.predictions:
+                assert prediction.mlp_score is None
+                assert prediction.transfer_score == prediction.score
+                assert prediction.go_id != term
+        else:
+            assert group.mlp_head and any(p.mlp_score is not None for p in group.predictions)

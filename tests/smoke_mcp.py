@@ -71,10 +71,14 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
         if versions.get("model") != MODEL_NAME or not versions.get("model_bundle"):
             raise RuntimeError("Missing model identity")
         heads = {a["aspect"]: a["mlp_head"] for a in payload["predictions"]}
-        if set(heads) != {"MF", "BP", "CC"} or not all(heads.values()):
+        if (
+            set(heads) != {"MF", "BP", "CC"}
+            or versions.get("selection_policy") != "aspect_aware_reranking"
+        ):
             raise RuntimeError("Incomplete model routing")
         for group in payload["predictions"]:
-            if not any(t.get("mlp_score") is not None for t in group["predictions"]):
+            neural = bool(group["mlp_head"])
+            if neural and not any(t.get("mlp_score") is not None for t in group["predictions"]):
                 raise RuntimeError("Expected neural predictions")
             for term in group["predictions"]:
                 parts = [term.get(k) for k in ("neighbor_score", "annotation_score")]
@@ -84,11 +88,18 @@ async def verify(endpoint: str, token: str | None, accession: str, snapshot: str
                 transfer = term["transfer_score"]
                 if abs(transfer - sum(active) / len(active)) > 1.1e-6:
                     raise RuntimeError("Invalid transfer support")
-                score = (1 - MLP_WEIGHT) * transfer + MLP_WEIGHT * (term["mlp_score"] or 0)
+                score = transfer
+                if neural:
+                    score = (1 - MLP_WEIGHT) * transfer + MLP_WEIGHT * (term["mlp_score"] or 0)
+                elif (
+                    term.get("mlp_score") is not None
+                    or not payload["annotation_counts"][group["aspect"]]["experimental"]
+                ):
+                    raise RuntimeError("Unexpected transfer-only ranking")
                 if abs(term["score"] - score) > 1.1e-6:
                     raise RuntimeError("Production score does not match its components")
     access = "anonymous" if token is None else "authenticated"
-    print(f"Verified {access} MCP access, UI and MLP reranking on {snapshot}.")
+    print(f"Verified {access} MCP access, UI and aspect routing on {snapshot}.")
     return {
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "access": access,

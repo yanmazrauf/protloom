@@ -16,7 +16,7 @@ import numpy as np
 from protloom.config import TRANSFER_TEMPERATURE, WHITENED_TEMPERATURE, MethodConfig
 from protloom.data.prototypes import cosine_to_sums
 from protloom.data.snapshots import Snapshot
-from protloom.data.vectors import Neighbors, WhitenedIndex
+from protloom.data.vectors import AnnotatedIndex, Neighbors, WhitenedIndex
 from protloom.engine.evidence import OptionalEvidence
 from protloom.engine.knowledge import Category, VisibleKnowledge, simulated_visible
 from protloom.engine.labels import excluded_counts
@@ -123,10 +123,18 @@ class RequestState:
         return np.clip(shared / np.maximum(union, 1e-12), 0, 1)
 
     def transfer_neighbors(self, aspect: Aspect) -> Neighbors:
+        if aspect in self._transfer_neighbors:
+            return self._transfer_neighbors[aspect]
+        snap = self.snapshot
+        k = self.method.candidates.neighbors
         if self.knowledge.category(aspect) == Category.PK:
-            return self.query_neighbors
-        if aspect not in self._transfer_neighbors:
-            snap = self.snapshot
+            key = ("annotated", aspect)
+            index = snap.artifact_cache.get(key)
+            if not isinstance(index, AnnotatedIndex):
+                index = AnnotatedIndex.build(snap.vectors, snap.aspect_annotated[aspect])
+                snap.artifact_cache[key] = index
+            neighbors = index.search(self.query_vector, k, self._excluded_set)
+        else:
             eligible = snap.aspect_annotated[aspect].copy()
             eligible[self.excluded] = False
             rows = np.flatnonzero(eligible)
@@ -137,11 +145,11 @@ class RequestState:
             if not isinstance(index, WhitenedIndex) or not np.array_equal(index.rows, rows):
                 index = WhitenedIndex.fit(snap.vectors, rows)
                 snap.artifact_cache[key] = index
-            neighbors = index.search(self.query_vector, self.method.candidates.neighbors)
+            neighbors = index.search(self.query_vector, k)
             if not (neighbors.similarities > 0).any():
                 return self.query_neighbors
-            self._transfer_neighbors[aspect] = neighbors
-        return self._transfer_neighbors[aspect]
+        self._transfer_neighbors[aspect] = neighbors
+        return neighbors
 
     def sequence_vote(
         self, aspect: Aspect, neighbors: Neighbors, temperature: float
@@ -156,7 +164,8 @@ class RequestState:
 
     def transfer(self, aspect: Aspect) -> tuple[dict[str, float], dict[str, float], np.ndarray]:
         neighbors = self.transfer_neighbors(aspect)
-        temp = WHITENED_TEMPERATURE if aspect in self._transfer_neighbors else TRANSFER_TEMPERATURE
+        whitened = aspect in self._transfer_neighbors and not self.knowledge.closure[aspect]
+        temp = WHITENED_TEMPERATURE if whitened else TRANSFER_TEMPERATURE
         sequence = self.sequence_vote(aspect, neighbors, temp)
         if self.knowledge.category(aspect) != Category.PK:
             return sequence, {}, np.empty(0, dtype=np.int64)

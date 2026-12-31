@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 
 from protloom.config import WHITENING_RIDGE
-from protloom.data.vectors import VectorIndex, WhitenedIndex, build_index, normalize_vectors
+from protloom.data.vectors import (
+    AnnotatedIndex,
+    VectorIndex,
+    WhitenedIndex,
+    build_index,
+    normalize_vectors,
+)
 from protloom.engine.ranking import rank_predictions
 from protloom.ontology import Aspect
 from tests.test_engine import ROW, known_terms, make_state
@@ -57,3 +63,18 @@ def test_cross_aspect_evidence_does_not_dilute_sequence_support(snapshot, method
         changed.transfer(aspect)
         assert snapshot.artifact_cache[key] is not cached
         assert cached.rows[0] not in snapshot.artifact_cache[key].rows
+
+
+def test_annotated_index_filters_before_top_k():
+    vectors = normalize_vectors(np.random.default_rng(4).normal(size=(25, 5)), dim=5)
+    source = VectorIndex(build_index(vectors), np.arange(len(vectors)))
+    mask = np.arange(len(vectors)) % 2 == 0
+    index = AnnotatedIndex.build(source, mask)
+    for excluded in ({0, 2, 5}, {6, 8}, set(range(len(mask)))):
+        sims = vectors @ vectors[0]
+        expected = [i for i in np.argsort(-sims) if mask[i] and i not in excluded][:5]
+        result = index.search(vectors[0], 5, excluded)
+        np.testing.assert_array_equal(result.rows[0], expected)
+        np.testing.assert_allclose(result.similarities[0], sims[expected], atol=1e-6)
+    empty = AnnotatedIndex.build(source, np.zeros_like(mask))
+    assert empty.search(vectors[0], 5, set()).rows.shape == (1, 0)

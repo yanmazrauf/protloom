@@ -16,8 +16,8 @@
   <header><img src="/icon.png" width="48" height="48" alt=""><h1>ProtLoom</h1></header>
   <p>Look up experimentally annotated protein functions and rank additional Gene Ontology
     terms. ProtLoom first finds terms supported by similar reference proteins. It ranks
-    them using 25% neighbor support and 75% from a neural network trained on ProtT5
-    embeddings. The listed proteins explain the neighbor contribution.</p>
+    them by neighbor support. In aspects without known terms, it combines 25% support
+    with 75% from a neural network trained on ProtT5 embeddings. The listed proteins explain the neighbor contribution.</p>
   <h2>Use ProtLoom in Claude</h2>
   <p>Open a Claude conversation with the ProtLoom connector enabled. The service works with
     reviewed UniProt accessions or protein names. It uses a versioned Swiss-Prot reference
@@ -31,7 +31,7 @@
     add a GO term as a hypothesis. The result keeps your hypothesis separate from
     recorded annotations and reports how the rankings changed. Adding the first term in
     a GO aspect changes how ProtLoom finds neighbors for that aspect. It also enables
-    a second vote from proteins that share known terms. The neural score stays fixed.</p>
+    a second vote from proteins that share known terms. The network is skipped in that aspect.</p>
   <h2>Limits and troubleshooting</h2>
   <p>The service shares 12 prediction runs per UTC day across users. A comparison uses up to two
     prediction runs. If the quota is exhausted, try again after 00:00 UTC. You can still search

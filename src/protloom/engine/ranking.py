@@ -5,7 +5,6 @@ from collections.abc import Mapping
 import numpy as np
 
 from protloom.config import TRANSFER_TEMPERATURE
-from protloom.data.reference import AnnotationRecord
 from protloom.data.vectors import Neighbors
 from protloom.engine.candidates import Candidate
 from protloom.engine.features import PairInputs
@@ -131,7 +130,7 @@ def rank_predictions(
                 aspect=snap.term_aspect[cand.col],
                 score=round(score, 6),
                 raw_score=round(raw_scores[term], 6),
-                transfer_score=round(votes[term] / components, 6) if neural is not None else None,
+                transfer_score=round(votes[term] / components, 6) if not raw_by_go else None,
                 mlp_score=round(mlp, 6) if mlp is not None else None,
                 tabicl_score=round(propagated_model[term][0], 6) if raw_by_go else None,
                 neighbor_score=round(sequence.get(cand.go_id, 0.0), 6) if sequence else None,
@@ -203,23 +202,18 @@ def _supporting_neighbors(
         chosen[cand.col] = support
     needed = sorted({r for v in chosen.values() for r, _, _ in v})
     records = snap.store.proteins_by_rows(needed)
-    annotations = snap.store.annotations(r.protein_id for r in records.values())
-    by_protein: dict[int, list[AnnotationRecord]] = {}
-    for ann in annotations:
-        if ann.policy_positive:
-            by_protein.setdefault(ann.protein_id, []).append(ann)
+    evidence: dict[tuple[int, str], set[str]] = {}
+    for protein_id, term, code in snap.store.positive_evidence(
+        r.protein_id for r in records.values()
+    ):
+        for target in snap.ontology.ancestors(term) | {term}:
+            evidence.setdefault((protein_id, target), set()).add(code)
     out: dict[int, list[SupportingNeighbor]] = {}
     for cand in candidates:
         items = []
         for row, sim, source in chosen[cand.col]:
             record = records[row]
-            codes = sorted(
-                {
-                    a.evidence_code
-                    for a in by_protein.get(record.protein_id, [])
-                    if snap.ontology.entails(a.go_id, cand.go_id)
-                }
-            )
+            codes = sorted(evidence.get((record.protein_id, cand.go_id), set()))
             items.append(
                 SupportingNeighbor(
                     accession=record.accession,

@@ -3,7 +3,8 @@
 ProtLoom transfers experimentally supported Gene Ontology terms from two
 sets of reference proteins. Each query uses one [snapshot](runbook.md) and
 one [configuration](../configs/method.toml). An aspect-specific multilayer
-perceptron (MLP) reranks the terms supported by those proteins.
+perceptron (MLP) reranks supported terms only when the query has no
+visible terms in that aspect.
 
 ## Evidence available at prediction time
 
@@ -46,20 +47,22 @@ This [regularized whitening transform](https://ideas.repec.org/a/taf/amstat/v72y
 reduces the influence of high-variance directions. Regularization limits
 amplification of directions with little variance. The worker caches the
 transform and search index for each aspect and checks the eligible row
-identities before reuse. No GO term is fitted as an output class.
+identities before reuse. The transform uses no term-specific targets.
 
 Search the 128 closest transformed vectors by cosine similarity. Keep
 positive matches and use weights $\exp((s_i-\max_j s_j)/0.125)$. If fewer
 than two references remain or no transformed similarity is positive, use
-the original sequence search below. Terms in other aspects alone do not
+an untransformed search across the snapshot and retain eligible matches. Terms in other aspects alone do not
 activate a second vote.
 
 ### Known terms in the requested aspect
 
 For partial knowledge (PK), retain two sources of evidence.
 
-- **Sequence.** Among the 128 nearest original ProtT5 vectors, retain
-  positive cosines $s_i$ with evidence in the requested aspect and weight
+- **Sequence.** Search a cached index of the original ProtT5 vectors for
+  proteins annotated in this aspect. Exclude the query and identical
+  sequences before selecting the 128 nearest matches. Keep positive
+  cosines $s_i$ and weight
   each by $\exp((s_i-\max_j s_j)/0.04)$.
 - **Annotations.** Compare the query’s visible terms with each reference
   protein’s propagated annotations across all three aspects. Use the
@@ -82,8 +85,9 @@ T(q,t) = \frac{1}{|A|} \sum_{a \in A} V_a(q,t).
 $$
 
 Adding the first assumption in an unannotated aspect switches that aspect
-to the two-source rule. A change in rank can reflect both a different set
-of sequence neighbors and new annotation support.
+to the two-source rule and disables neural reranking there. A change in
+rank can reflect different sequence neighbors, annotation support and
+the change in scoring rule.
 
 A channel that supports other terms but has no vote for $t$ contributes
 zero. If a channel has no eligible matches it drops out of the entire
@@ -113,17 +117,19 @@ For each aspect, we fit one full model and five additional models.
 The integer SHA-256 digest of the normalized amino acid sequence modulo
 five assigns the same fold to every exact copy. Model `BP-2`, for example,
 excludes fold 2 from its training labels, vocabulary and standardization
-statistics. ProtLoom uses that model for a query with a training match in
-fold 2 for BP. It uses `BP-full` when none of the excluded rows contributed
-BP labels. Routing depends on the snapshot, so assumptions leave the
-network and its outputs unchanged. Related nonidentical sequences can
-remain in training.
+statistics. When a network is needed and a matching sequence
+contributed training labels in fold 2 for BP, ProtLoom uses that model.
+It uses `BP-full` when none of the excluded rows contributed BP labels.
+Assumptions can change whether the network runs. They never
+change the weights or the assignment of a sequence to a fold.
+Related nonidentical sequences can remain in training.
 
 ## Final ranking
 
 Let $p(q,t)$ be the sigmoid output and $D(t)$ the set containing $t$ and
 its descendants under the same GO relations used for label propagation.
-For each eligible term, we compute
+If the aspect has visible terms, the final score is $S(q,t)=T(q,t)$.
+Otherwise, we compute
 
 $$
 M(q,t) = \max_{u \in D(t)} p(q,u), \qquad
@@ -137,8 +143,10 @@ A missing or incompatible model bundle makes prediction unavailable.
 Scores are uncalibrated. The engine sorts by decreasing score, breaks
 ties by GO identifier and then applies the requested limit.
 
-The response includes `transfer_score`, `mlp_score` and the combined
-`score`. The `raw_score` uses the direct neural output before propagation.
+The response includes `transfer_score` and the final `score`. If the
+network runs, `mlp_head` identifies the model and `raw_score` uses
+the direct neural output before propagation. When the network is
+skipped, `mlp_head` and `mlp_score` are null.
 The evidence panel lists up to three supporting proteins per channel
 and the evidence codes for their annotations. These proteins document
 the transfer vote. They cannot explain the network's internal features.

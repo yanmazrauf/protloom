@@ -9,7 +9,7 @@ const QUESTIONS: Record<Aspect, string> = {
   CC: "Where might this protein be found?",
 };
 
-function Evidence({ p }: { p: Prediction }) {
+function Evidence({ p, neural }: { p: Prediction; neural: boolean }) {
   const e = p.evidence;
   const components = [
     p.neighbor_score != null && `sequence support ${p.neighbor_score.toFixed(3)}`,
@@ -17,7 +17,7 @@ function Evidence({ p }: { p: Prediction }) {
   ].filter(Boolean);
   return (
     <div className="evidence small">
-      {p.transfer_score != null && (
+      {neural && p.transfer_score != null && (
         <p>25% transfer ({p.transfer_score.toFixed(3)}) + 75% MLP ({p.mlp_score?.toFixed(3) ?? "no output, counted as zero"})</p>
       )}
       {components.length > 0 && <p>Transfer votes · {components.join(" · ")}</p>}
@@ -136,7 +136,7 @@ export function Predictions({ analysis }: { analysis: Analysis }) {
                       <td className="num mono">{p.score.toFixed(3)}{p.propagated ? "*" : ""}</td>
                     </tr>
                     {expanded === p.go_id && (
-                      <tr className="evidence-row"><td colSpan={4}><Evidence p={p} /></td></tr>
+                      <tr className="evidence-row"><td colSpan={4}><Evidence p={p} neural={!!group.mlp_head} /></td></tr>
                     )}
                   </Fragment>
                 ))}

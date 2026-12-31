@@ -6,11 +6,13 @@ from collections import Counter
 
 import numpy as np
 
-from benchmarks.cohort import DEST, ROOT
+from benchmarks.cohort import BASELINES, DEST, HOLDOUT, ROOT
 from benchmarks.metrics import average_precision, curves, fmax, resample_weights
 from benchmarks.predict import METHODS
+from benchmarks.similarity import strata
 from protloom.data.snapshots import sha256_file
 
+COMPARISON = (*METHODS, "previous")
 RESULTS = DEST / "results"
 
 
@@ -41,14 +43,19 @@ def write(name, rows):
 
 
 def groups(cases):
-    main = np.array([c["species"] != "pombe" for c in cases])
+    main = np.array([c["species"] in BASELINES for c in cases])
     yield "GOA", main
     for field in ("category", "aspect", "species"):
-        for value in sorted({c[field] for c in cases if c["species"] != "pombe"}):
+        for value in sorted({c[field] for c in cases if c["species"] in BASELINES}):
             yield value, main & [c[field] == value for c in cases]
     yield "PMID_only", main & [all(e[2].startswith("PMID:") for e in c["evidence"]) for c in cases]
     yield "no_snapshot_labels", main & [c["visible"] == "NK" for c in cases]
-    yield "PomBase", ~main
+    yield "same_aspect", main & [c["visible"] == "PK" for c in cases]
+    yield "unknown_aspect", main & [c["visible"] != "PK" for c in cases]
+    yield "PomBase", np.array([c["species"] == "pombe" for c in cases])
+    yield "GOEX", np.array([c["species"] in HOLDOUT for c in cases])
+    for label in sorted({c["similarity"] for c in cases if c["species"] in BASELINES}):
+        yield label, main & [c["similarity"] == label for c in cases]
 
 
 def main():
@@ -60,14 +67,20 @@ def main():
     keys = [c["accession"] + c["aspect"] for c in cases]
     ids = np.array([c["accession"] for c in cases])
     aspects = np.array([c["aspect"] for c in cases])
+    with (ROOT / "identity.tsv").open() as lines:
+        similarity = strata(ids, lines)
     records = []
     for c in cases:
+        label, identity = similarity[c["accession"]]
+        c["similarity"] = label
         records.append(
             dict(
                 accession=c["accession"],
                 species=c["species"],
                 aspect=c["aspect"],
                 knowledge=c["category"],
+                similarity=label,
+                identity=identity,
                 snapshot_knowledge=c["visible"],
                 new_terms=len(c["truth"]),
                 targets="|".join(c["truth"]),
@@ -78,18 +91,20 @@ def main():
         )
     metrics = {}
     cost = []
-    for method in METHODS:
+    for method in COMPARISON:
         data = json.loads((ROOT / f"{method}.json").read_text())
         if set(data["scores"]) != set(keys) or data["cohort"] != info["cases_sha256"]:
             raise ValueError("Unmatched predictions")
         measurements = []
         for c, k, r in zip(cases, keys, records, strict=True):
             scores = data["scores"][k]
+            if method == "previous" and not data["heads"][c["accession"]][c["aspect"]]:
+                raise ValueError("Expected the previous release to run a network for every aspect")
             if method == "protloom":
                 head = data["heads"][c["accession"]][c["aspect"]]
-                if head.endswith("full") != (c["visible"] != "PK"):
+                if head != (None if c["visible"] == "PK" else c["aspect"] + "-full"):
                     raise ValueError("Unexpected model routing")
-                r["head"] = head
+                r["head"] = head or "transfer"
                 top = sorted(scores, key=lambda t: (-scores[t], t))[:20]
                 r["service_r20"] = round(len(set(top) & set(c["truth"])) / len(c["truth"]), 7)
             result = ranking(scores, set(c["truth"]), set(c["mask"]))
@@ -112,7 +127,7 @@ def main():
     for name, mask in groups(cases):
         count = int(mask.sum())
         proteins = len(set(ids[mask]))
-        primary = name == "GOA"
+        primary = name in {"GOA", "same_aspect", "unknown_aspect", "remote", "close"}
         if primary:
             weights = resample_weights(ids[mask])
         for method, (ap, recall, coverage, pr) in metrics.items():
@@ -124,7 +139,7 @@ def main():
             diff = metrics["protloom"][0][mask] - ap[mask]
             lo = hi = ""
             if primary and method != "protloom":
-                alpha = 0.05 / (len(METHODS) - 1)
+                alpha = 0.05 / (len(COMPARISON) - 1)
                 paired = (weights @ diff) / weights.sum(1)
                 lo, hi = np.round(np.quantile(paired, [alpha / 2, 1 - alpha / 2]), 6)
             summary.append(

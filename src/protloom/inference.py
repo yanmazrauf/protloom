@@ -81,7 +81,7 @@ def snapshot_versions(
         if reranker and fingerprint
         else fingerprint,
         model_bundle=reranker.digest if reranker else None,
-        selection_policy="supported_reranking"
+        selection_policy="aspect_aware_reranking"
         if reranker
         else ("label_transfer" if method else None),
         model=MODEL_NAME if reranker else ("ProtLoom:label-transfer" if method else None),

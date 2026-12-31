@@ -32,10 +32,24 @@ BASELINES = dict(
 )
 
 
+# fmt: off
+HOLDOUT = [
+    "ANOCA", "BRACM", "BRADI", "BRAFL", "CAEBR", "CHLRE", "CIOIN", "DAPPU", "FELCA", "GORGO",
+    "GOSHI", "HELAN", "HORSE", "JUGRE", "KLENI", "LACSA", "LEPOC", "MACMU", "MAIZE", "MANES",
+    "MARPO", "MEDTR", "MONDO", "NELNU", "NEMVE", "NEUCR", "ORNAN", "ORYLA", "ORYSJ", "PANTR",
+    "PHYPA", "POPTR", "PRIPA", "PRUPE", "SOLLC", "SORBI", "SOYBN", "SPIOL", "STRPU", "THAPS",
+    "THECC", "TOBAC", "VITVI", "WHEAT", "XENLA", "XENTR", "YARLI",
+]
+# fmt: on
+
+
 def panels():
     yield "pombe", "pom0.gz", "pom.gz", "20261203", "20261229"
     for name, n in BASELINES.items():
         yield name, f"goa_{name}.gaf.{n}.gz", f"{name}.gaf.gz", "20260805", "20261201"
+
+    for name in HOLDOUT:
+        yield name, f"{name}-2026-07-27.gz", f"{name}-2026-12-01.gz", "20260805", "20261201"
 
 
 def records(file, mapping, graph, audit):

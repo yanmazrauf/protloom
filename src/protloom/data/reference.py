@@ -220,6 +220,16 @@ class ReferenceStore:
         )
         return [AnnotationRecord(*row) for row in rows]
 
+    def positive_evidence(self, protein_ids: Iterable[int]) -> list[tuple[int, str, str]]:
+        ids = sorted(set(protein_ids))
+        if not ids:
+            return []
+        return self._fetch_all(
+            "SELECT protein_id, go_id, evidence_code FROM annotations "
+            "WHERE policy_positive AND protein_id IN (SELECT unnest(?::INTEGER[]))",
+            [ids],
+        )
+
     def term_names(self, go_ids: Iterable[str]) -> dict[str, str]:
         ids = sorted(set(go_ids))
         if not ids:

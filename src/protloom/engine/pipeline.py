@@ -312,7 +312,7 @@ class Engine:
         if self.scorer is None:
             neural = (
                 self.reranker.score(aspect, state.query_vector, state.excluded)
-                if self.reranker is not None
+                if self.reranker is not None and not state.knowledge.closure[aspect]
                 else None
             )
             ranked = rank_predictions(state, aspect, limit, neural=neural)

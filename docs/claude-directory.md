@@ -23,7 +23,8 @@ listing lets people find ProtLoom by name in Claude Desktop and add it from the 
 ProtLoom brings reviewed protein annotations and research predictions into Claude.
 Search Swiss-Prot by protein name or UniProt accession. Open the interactive analysis
 to inspect known Gene Ontology annotations with their evidence. Ask ProtLoom to rank
-additional functions using 25% neighbor support and 75% neural score.
+additional functions by neighbor support. In aspects without known terms, a neural
+network refines the ranking.
 Compare how the rankings change when you supply a GO term as a hypothesis. The result
 distinguishes known annotations, model rankings and user assumptions. Predictions
 use precomputed reference embeddings and share a global daily quota.

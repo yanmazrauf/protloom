@@ -141,7 +141,7 @@ class MethodConfig(_Frozen):
             "neighbors": self.candidates.neighbors,
             "temperature": TRANSFER_TEMPERATURE,
             "evidence": self.evidence.positive_policy,
-            "ranking": "whitened-if-aspect-unknown-else-mean-sequence-simgic",
+            "ranking": "whitened-if-aspect-unknown-else-mean-annotated-cosine-simgic",
             "ridge": WHITENING_RIDGE,
             "whitened_temperature": WHITENED_TEMPERATURE,
         }

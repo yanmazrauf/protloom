@@ -104,6 +104,28 @@ class VectorIndex:
 
 
 @dataclass
+class AnnotatedIndex:
+    """Exact cosine search over annotated rows, in snapshot coordinates."""
+
+    rows: np.ndarray
+    index: faiss.IndexFlatIP
+
+    @classmethod
+    def build(cls, vectors: VectorIndex, mask: np.ndarray) -> AnnotatedIndex:
+        rows = np.flatnonzero(mask)
+        return cls(rows, build_index(vectors.vectors(rows)))
+
+    def search(self, vector: np.ndarray, k: int, excluded: Collection[int]) -> Neighbors:
+        fetch = min(k + len(excluded), len(self.rows))
+        if not fetch:
+            return Neighbors(self.rows[None, :0], np.empty((1, 0), dtype=np.float32))
+        sims, indices = self.index.search(vector[None], fetch)
+        rows = self.rows[indices[0]]
+        keep = [i for i, row in enumerate(rows) if row not in excluded][:k]
+        return Neighbors(rows[None, keep], sims[:, keep])
+
+
+@dataclass
 class WhitenedIndex:
     """Cosine search after regularized whitening of an eligible reference set."""
 

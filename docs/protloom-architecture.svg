@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1148" viewBox="0 0 1040 1148" role="img" aria-labelledby="title desc">
   <title id="title">ProtLoom data and prediction workflow</title>
-  <desc id="desc">A protein query and a versioned reference snapshot feed a shared retrieval step. For a new aspect, use whitened sequence neighbors. For an annotated aspect, combine sequence and shared GO votes. Rank supported terms with 25% transfer and 75% MLP score.</desc>
+  <desc id="desc">Each query uses a frozen Swiss-Prot reference. For an unknown aspect, combine whitened sequence transfer and a neural score. For an annotated aspect, average available sequence and annotation votes. Keep only supported, eligible terms.</desc>
   <defs>
     <style>
       text {font:17px Arial,sans-serif; fill:#354f62}
@@ -64,7 +64,7 @@
   <text x="42" y="707">by proteins annotated with each term.</text>
   <rect class="card" x="530" y="434" width="490" height="296" rx="12"/>
   <text class="label" x="552" y="466">04B   KNOWN TERMS IN THIS ASPECT</text>
-  <text class="head" x="552" y="503">Retrieve sequence neighbors</text>
+  <text class="head" x="552" y="503">Find 128 annotated neighbors</text>
   <text x="552" y="530">Use original ProtT5 cosine scores (T = 0.04).</text>
   <path class="rule" d="M552 548H998"/>
   <text class="head" x="552" y="580">Compare known terms across GO</text>
@@ -74,26 +74,25 @@
   <text x="552" y="683">Average the available sequence and</text>
   <text x="552" y="707">annotation votes for each term.</text>
   <path class="line" d="M265 730V763"/>
-  <path class="line" d="M775 730V747H460V763"/>
+  <path class="line" d="M775 730V763"/>
   <rect class="card" x="20" y="765" width="490" height="201" rx="12"/>
-  <text class="label" x="42" y="798">05   TRANSFER SUPPORT · 25%</text>
-  <text class="head" x="42" y="834">Keep supported terms</text>
-  <text x="42" y="864">Exclude roots, known terms, explicit negatives</text>
-  <text x="42" y="890">and incompatible terms. Keep a record of</text>
-  <text x="42" y="916">the proteins and experimental annotations</text>
-  <text x="42" y="942">behind each vote.</text>
-  <path class="line" d="M1020 164H1031V853H1020"/>
-  <rect x="530" y="765" width="490" height="201" rx="12" fill="#e8eff9" stroke="#b9cada"/>
-  <text class="label" x="552" y="798">06   SWISS-PROT MLP · 75%</text>
-  <text class="head" x="552" y="834">Score the query embedding</text>
-  <text x="552" y="864">Use the full model for this aspect or a model</text>
-  <text x="552" y="890">that omits the query’s fold (one of five).</text>
-  <text x="552" y="916">Map 512 hidden units to GO scores. Pass the</text>
-  <text x="552" y="942">highest descendant scores to ancestors.</text>
+  <text class="label" x="42" y="798">05A   NEURAL RERANKING</text>
+  <text class="head" x="42" y="834">25% sequence support + 75% MLP</text>
+  <text x="42" y="864">Score the ProtT5 vector with a classifier</text>
+  <text x="42" y="890">trained without the query sequence.</text>
+  <text x="42" y="916">Pass the highest descendant score to each</text>
+  <text x="42" y="942">ancestor. Keep terms with neighbor support.</text>
+  <rect class="card" x="530" y="765" width="490" height="201" rx="12"/>
+  <text class="label" x="552" y="798">05B   DIRECT TRANSFER</text>
+  <text class="head" x="552" y="834">Use the mean support score</text>
+  <text x="552" y="864">Each available vote has equal weight.</text>
+  <text x="552" y="890">A term absent from one active channel</text>
+  <text x="552" y="916">receives zero from that channel.</text>
+  <text x="552" y="942">Skip neural inference for this aspect.</text>
   <path class="line" d="M265 966V999"/>
   <path class="line" d="M775 966V999"/>
   <rect x="20" y="1001" width="1000" height="127" rx="12" fill="#ddf2ed" stroke="#94c8be"/>
-  <text class="label" x="42" y="1034">07   RANK WITHIN EACH GO ASPECT</text>
-  <text class="head" x="42" y="1071">Score = 0.25 × transfer support + 0.75 × MLP score</text>
-  <text x="42" y="1104">Return the top terms, both scores, supporting proteins, evidence codes and model identifiers.</text>
+  <text class="label" x="42" y="1034">06   FILTER AND RANK WITHIN EACH GO ASPECT</text>
+  <text class="head" x="42" y="1071">Remove roots, known terms, negated functions and incompatible terms.</text>
+  <text x="42" y="1104">Return ranked terms with component scores, supporting proteins, evidence codes and model identifiers.</text>
 </svg>

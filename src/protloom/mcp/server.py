@@ -36,8 +36,9 @@ UI_HTML = Path(__file__).parent / "static" / "analysis.html"
 PUBLIC_DOCS = Path(__file__).parent / "public"
 
 INSTRUCTIONS = (
-    "ProtLoom ranks additional Gene Ontology terms with 25% neighbor support and 75% "
-    "ProtT5 MLP score. Supporting proteins explain the neighbor vote only. "
+    "ProtLoom ranks additional Gene Ontology terms by neighbor support. When the aspect "
+    "has no known terms, the score combines 25% support and 75% ProtT5 MLP output. "
+    "Supporting proteins explain the neighbor vote only. "
     "Lead with the answer to the user's question in everyday language. Explain whether the "
     "prediction describes molecular activity, a biological process, or cellular location. "
     "Use term names first and keep identifiers and scores for details. Attribute any "
