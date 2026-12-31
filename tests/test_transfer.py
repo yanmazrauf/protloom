@@ -78,3 +78,31 @@ def test_annotated_index_filters_before_top_k():
         np.testing.assert_allclose(result.similarities[0], sims[expected], atol=1e-6)
     empty = AnnotatedIndex.build(source, np.zeros_like(mask))
     assert empty.search(vectors[0], 5, set()).rows.shape == (1, 0)
+
+
+def test_annotation_vote_concentrates_weight_without_changing_matches(snapshot, method):
+    for aspect in Aspect:
+        row = int(np.flatnonzero(snapshot.aspect_annotated[aspect])[0])
+        state = make_state(snapshot, method, row=row, known=known_terms(snapshot, row))
+        _, vote, matches = state.transfer(aspect)
+        _, linear_rows = state.annotation_vote(aspect, power=1)
+        np.testing.assert_array_equal(matches, linear_rows)
+        assert len(matches) and not np.intersect1d(matches, state.excluded).size
+        weights = state.annotation_similarity[matches] ** 4
+        for term, score in vote.items():
+            support = snapshot.labels.propagated[matches, snapshot.term_col[term]].toarray().ravel()
+            assert score == pytest.approx(np.average(support, weights=weights))
+
+
+def test_cached_evidence_matches_positive_annotations(snapshot):
+    records = snapshot.store.neighbor_evidence
+    assert records and records is snapshot.store.neighbor_evidence
+    for row, record in snapshot.store.proteins_by_rows(list(records)[:8]).items():
+        accession, pairs = records[row]
+        assert accession == record.accession
+        expected = {
+            (a.go_id, a.evidence_code)
+            for a in snapshot.store.annotations([record.protein_id])
+            if a.policy_positive
+        }
+        assert set(pairs) == expected

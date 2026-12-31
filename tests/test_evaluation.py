@@ -51,6 +51,8 @@ def test_frozen_cohort_and_routing():
         else:
             assert not r["identity"] and r["similarity"] in {"partial", "no_hit"}
         assert len(set(r["targets"].split("|"))) == int(r["new_terms"])
+        assert 0 <= int(r["supported_targets"]) <= int(r["new_terms"])
+        assert float(r["protloom_r20"]) <= int(r["supported_targets"]) / int(r["new_terms"]) + 1e-7
         assert set(r["targets"].split("|")).isdisjoint(r["prior_terms"].split("|"))
         assert (r["knowledge"] == "PK") == bool(r["prior_terms"])
         if r["knowledge"] == "NK":
@@ -70,6 +72,8 @@ def test_report_agrees_with_query_metrics():
             groups["GOEX"].append(r)
             continue
         groups[r["similarity"]].append(r)
+        if r["similarity"] == "remote":
+            groups["remote_" + r["aspect"]].append(r)
         groups["same_aspect" if r["snapshot_knowledge"] == "PK" else "unknown_aspect"].append(r)
         for k in ["GOA", r["aspect"], r["knowledge"], r["species"]]:
             groups[k].append(r)

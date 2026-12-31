@@ -66,10 +66,14 @@ For partial knowledge (PK), retain two sources of evidence.
   each by $\exp((s_i-\max_j s_j)/0.04)$.
 - **Annotations.** Compare the query’s visible terms with each reference
   protein’s propagated annotations across all three aspects. Use the
-  [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4) similarity as the
-  weight for up to 128 proteins with the highest positive overlap.
-  For sets $Q$ and $R_i$ the weight is
+  [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4) similarity to
+  select the 128 highest positive matches. For sets $Q$ and $R_i$,
+  the similarity $s_i$ is
   $\sum_{u\in Q\cap R_i} I(u) / \sum_{u\in Q\cup R_i} I(u)$.
+  We set $w_i=s_i^4$ before normalizing. A similarity of 0.6
+  therefore carries 16 times the weight of 0.3. This suppresses weak
+  overlaps without dropping supported candidates. Displayed similarities
+  remain the original simGIC values.
   Here $I(u)=\log_2((N+1)/(n_u+1))$, where $N$ counts annotated proteins
   in the aspect of $u$ and $n_u$ counts those carrying $u$. Both counts
   exclude query matches. Terms absent from the reference vocabulary are

@@ -56,6 +56,10 @@ def groups(cases):
     yield "GOEX", np.array([c["species"] in HOLDOUT for c in cases])
     for label in sorted({c["similarity"] for c in cases if c["species"] in BASELINES}):
         yield label, main & [c["similarity"] == label for c in cases]
+    for aspect in sorted({c["aspect"] for c in cases if c["similarity"] == "remote"}):
+        subset = main & [c["similarity"] == "remote" and c["aspect"] == aspect for c in cases]
+        if subset.any():
+            yield "remote_" + aspect, subset
 
 
 def main():
@@ -98,13 +102,13 @@ def main():
         measurements = []
         for c, k, r in zip(cases, keys, records, strict=True):
             scores = data["scores"][k]
-            if method == "previous" and not data["heads"][c["accession"]][c["aspect"]]:
-                raise ValueError("Expected the previous release to run a network for every aspect")
-            if method == "protloom":
+            if method in {"previous", "protloom"}:
                 head = data["heads"][c["accession"]][c["aspect"]]
                 if head != (None if c["visible"] == "PK" else c["aspect"] + "-full"):
                     raise ValueError("Unexpected model routing")
+            if method == "protloom":
                 r["head"] = head or "transfer"
+                r["supported_targets"] = len(scores.keys() & set(c["truth"]))
                 top = sorted(scores, key=lambda t: (-scores[t], t))[:20]
                 r["service_r20"] = round(len(set(top) & set(c["truth"])) / len(c["truth"]), 7)
             result = ranking(scores, set(c["truth"]), set(c["mask"]))

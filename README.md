@@ -54,6 +54,9 @@ GO aspect separately.
   experimental evidence in that aspect. The other uses the overlap between
   known terms across all three aspects, weighted by their information
   content with [simGIC](https://doi.org/10.1186/1471-2105-9-S5-S4).
+  Each annotation neighbor receives weight proportional to its similarity
+  raised to the fourth power. A match at 0.60 contributes 16 times as
+  much as a match at 0.30. The set of eligible neighbors stays the same.
 
 For each term, the transfer score is the mean of the available votes.
 ProtLoom filters out known, negated and incompatible terms and excludes
@@ -109,38 +112,39 @@ We compared July and December releases for experimental annotations
 dated 6 August through 1 December. The reference was assembled on
 3 December and the classifiers were fitted on 27 December. **This is a
 retrospective development comparison.** We used earlier results on this
-panel to decide when to skip the MLP. The weights stayed fixed.
+panel to choose the scoring rule. The neural weights stayed fixed.
 
 | Method | MAP | Fmax | Recall at 20 | CPU ms per protein |
 | --- | ---: | ---: | ---: | ---: |
-| **ProtLoom** | **0.4051** | **0.4302** | 50.2% | 343.2 |
-| [Previous release](https://github.com/yanmazrauf/protloom/tree/e81a30d38df74ee219d92e5d74ea5c7ed6c880c6) | 0.3977 | 0.4230 | 50.2% | 437.8 |
-| Transfer alone | 0.3981 | 0.4093 | 49.4% | 317.1 |
+| **ProtLoom** | 0.4035 | 0.4302 | 50.3% | 152.6 |
+| [Previous release](https://github.com/yanmazrauf/protloom/tree/e33449bdf1750a37569b4b3234051940730415b7) | 0.4051 | 0.4302 | 50.2% | 182.3 |
+| Transfer alone | 0.3966 | 0.4081 | 49.6% | 155.7 |
 | ProtT5 MLP alone | 0.2991 | 0.3456 | 48.1% | 58.4 |
-| [ProteInfer](https://pmc.ncbi.nlm.nih.gov/articles/PMC10063232/) | 0.2922 | 0.3427 | 42.8% | 537.1 |
+| [ProteInfer](https://elifesciences.org/articles/80942) | 0.2922 | 0.3427 | 42.8% | 537.1 |
 | [DIAMOND](https://doi.org/10.1038/s41592-021-01101-x) label transfer | 0.2856 | 0.3754 | 39.0% | 84.6 |
 
 Mean average precision (MAP) rewards ranking new terms early. Recall at
 20 measures the fraction recovered in the first 20 positions. Both average
 over queries. Fmax averages the best protein-level F1 in each GO aspect.
 All methods use the same prior-term mask. Before removing terms known
-only to external sources, ProtLoom recovered 47.3% in its top 20.
+only to external sources, ProtLoom recovered 47.4% in its top 20.
 
-**What changed?** In the 101 queries with visible terms in the requested
-aspect, MAP rose from 0.2335 to 0.2657. We now search only annotated
-neighbors in that aspect and skip the MLP. The other 337 rankings were
-unchanged. Overall recall at 20 fell by 0.08 percentage points.
-The paired 99% intervals for the MAP differences include zero against
-both the previous release (+0.0074, −0.0013 to +0.0180) and transfer
-alone (+0.0070, −0.0076 to +0.0207). The intervals against the standalone
-MLP, ProteInfer and DIAMOND were entirely positive.
+**What changed?** The new rule gives less weight to weak annotation
+matches. Only 101 queries had enough visible evidence to use this rule.
+Their recall at 20 rose from 37.3% to 38.0%, while MAP fell from 0.2657
+to 0.2589. The other 337 rankings were unchanged. The overall MAP
+difference from the previous release was −0.0016 (paired 99% interval
+−0.0089 to +0.0037). The difference from transfer alone was +0.0070
+(−0.0076 to +0.0207). Both intervals include zero.
 
-**Computing cost.** Scoring the same 368 proteins across all three dated
-panels took 126.3 seconds, down from 161.1 seconds (**21.6% less wall
-time**). Transfer alone took 116.7 seconds. We timed one run per method
-on a Ryzen 5 4600H with three numerical threads. ProtT5 methods reused
-stored vectors. ProtLoom and transfer also assembled evidence.
-These figures exclude training, network calls and service startup.
+**Computing cost.** Across 368 proteins in the three dated panels, scoring
+took 56.2 seconds compared with 67.1 seconds for the previous release,
+a 16.3% reduction in this run. The worker now reads positive evidence
+codes once per snapshot and keeps them in memory. The change adds no
+model calls. We used one run per method on a Ryzen 5 4600H with three
+numerical threads and stored ProtT5 vectors. Timings include evidence
+assembly where applicable. Small timing differences may reflect run
+variation. These measurements exclude training and service startup.
 
 ### Prior knowledge
 
@@ -153,7 +157,7 @@ The ranking rule uses only information visible in the request.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | None (NK) | 115 | 0.4990 | 0.4793 | 0.3763 | 0.3228 | 0.2906 |
 | Other aspects only (LK) | 107 | 0.5863 | 0.5753 | 0.4422 | 0.4537 | 0.4211 |
-| Same aspect (PK) | 216 | 0.2654 | 0.2671 | 0.1871 | 0.1959 | 0.2159 |
+| Same aspect (PK) | 216 | 0.2622 | 0.2639 | 0.1871 | 0.1959 | 0.2159 |
 
 ### Remote homologs
 
@@ -166,35 +170,44 @@ establish independence at the protein-family level.
 
 | GOA alignment group | Proteins | Queries | ProtLoom MAP | Previous | Transfer | MLP | ProteInfer | DIAMOND |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Remote (<30%) | 20 | 28 | 0.4169 | 0.4200 | 0.4021 | 0.3227 | 0.4292 | 0.2088 |
-| Closer (≥30%) | 264 | 317 | 0.3736 | 0.3640 | 0.3725 | 0.2762 | 0.2637 | 0.2986 |
-| Partial matches only | 46 | 60 | 0.4877 | 0.4839 | 0.4670 | 0.3615 | 0.3356 | 0.4102 |
-| No significant hit | 24 | 33 | 0.5472 | 0.5459 | 0.5155 | 0.3854 | 0.3715 | 0.0000 |
+| Remote (<30%) | 20 | 28 | 0.4181 | 0.4169 | 0.4033 | 0.3227 | 0.4292 | 0.2088 |
+| Closer (≥30%) | 264 | 317 | 0.3712 | 0.3736 | 0.3701 | 0.2762 | 0.2637 | 0.2986 |
+| Partial matches only | 46 | 60 | 0.4878 | 0.4877 | 0.4672 | 0.3615 | 0.3356 | 0.4102 |
+| No significant hit | 24 | 33 | 0.5484 | 0.5472 | 0.5167 | 0.3854 | 0.3715 | 0.0000 |
 
-ProteInfer had the highest observed MAP in the remote group. The
-ProtLoom difference was −0.0123 (99% interval −0.2176 to +0.1558).
-Only four remote queries used the revised scoring path. This sample
-cannot establish a gain for remote homologs.
+**Where does the gap arise?** On the 28 remote queries, ProteInfer led
+in cellular component (MAP 0.4877 versus 0.3770). ProtLoom scored higher
+in molecular function (0.5789 versus 0.5112) and biological process
+(0.3552 versus 0.3375). The overall difference of −0.0111 has a wide
+99% interval (−0.2171 to +0.1579). These data cannot establish superiority.
+
+ProtLoom retrieved 224 of the 252 target associations as eligible
+candidates. Of these, 126 reached the top 20 and 98 ranked lower.
+The remaining 28 had no eligible candidate and could not be recovered
+by reranking. Only four queries used the revised annotation vote.
+Two more terms reached the top 20 on one protein, increasing mean
+recall at 20 from 53.6% to 54.1%. ProteInfer reached 54.2%.
 
 ### Recovering hidden annotations
 
-To test the revised path on different proteins, we hid one experimental
-term per protein while keeping another term in the same aspect visible.
-We scored the hidden term and its ancestors after removing anything
-implied by the remaining annotations. None of these 224 proteins appeared
-in the dated panels or earlier target lists. This test measures recovery
-of known functions under masking.
+We evaluated the revised vote on **384 additional proteins** excluded
+from development. We hid one experimental term per protein while keeping
+another in the same aspect visible. We evaluated the hidden term and
+its ancestors after removing terms implied by the remaining annotations.
+Each row compares the same proteins under both rules.
 
 | Alignment group | Proteins | Previous MAP | ProtLoom MAP | Previous recall at 20 | ProtLoom recall at 20 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Remote | 96 | 0.4847 | 0.4845 | 70.6% | 65.7% |
-| Closer | 128 | 0.6141 | 0.6317 | 76.5% | 77.4% |
+| Remote | 192 | 0.4780 | 0.5207 | 65.7% | 66.8% |
+| Closer | 192 | 0.5584 | 0.5883 | 71.5% | 73.9% |
 
-For remote matches, average precision barely changed and recall at 20
-fell by 4.9 percentage points (paired 97.5% interval −11.2 to +0.4).
-The MAP differences were uncertain in both groups. The clearest benefit
-of the revised path is lower measured computation time. The [masked
-queries](benchmarks/results/masked.csv) show where it lost or gained hits.
+The MAP gain was +0.0427 for remote matches (paired 97.5% interval
++0.0172 to +0.0716) and +0.0299 for closer matches (+0.0082 to +0.0550).
+Remote recall at 20 increased by 1.04 percentage points, with an interval
+from −1.54 to +3.78 points. The [masked test](benchmarks/results/masked.csv)
+supports improved ranking for partially annotated proteins under masking.
+It cannot establish better performance on future annotations or on
+proteins without known terms.
 
 ### Additional dated panels
 

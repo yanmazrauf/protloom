@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import duckdb
@@ -220,15 +221,20 @@ class ReferenceStore:
         )
         return [AnnotationRecord(*row) for row in rows]
 
-    def positive_evidence(self, protein_ids: Iterable[int]) -> list[tuple[int, str, str]]:
-        ids = sorted(set(protein_ids))
-        if not ids:
-            return []
-        return self._fetch_all(
-            "SELECT protein_id, go_id, evidence_code FROM annotations "
-            "WHERE policy_positive AND protein_id IN (SELECT unnest(?::INTEGER[]))",
-            [ids],
-        )
+    @cached_property
+    def neighbor_evidence(self) -> dict[int, tuple[str, list[tuple[str, str]]]]:
+        """Direct positive evidence keyed by vector row for this immutable snapshot."""
+        evidence: dict[int, tuple[str, list[tuple[str, str]]]] = {}
+        with self._lock:
+            result = self._con.execute(
+                "SELECT DISTINCT p.vector_row, p.canonical_accession, a.go_id, a.evidence_code "
+                "FROM annotations a JOIN proteins p USING (protein_id) "
+                "WHERE a.policy_positive AND p.vector_row IS NOT NULL"
+            )
+            while batch := result.fetchmany(8192):
+                for row, accession, term, code in batch:
+                    evidence.setdefault(row, (accession, []))[1].append((term, code))
+        return evidence
 
     def term_names(self, go_ids: Iterable[str]) -> dict[str, str]:
         ids = sorted(set(go_ids))

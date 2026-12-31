@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from protloom.config import MethodConfig, SelectionPolicy
+from protloom.config import TRANSFER_TEMPERATURE, MethodConfig, SelectionPolicy
 from protloom.engine.candidates import fuse, generate_candidates
 from protloom.engine.context import (
     largest_remainder,
@@ -541,7 +541,8 @@ def test_joint_ranking_uses_the_union_and_filters_known_terms(snapshot, method):
     aspect = Aspect.MF
     engine = Engine(snapshot, method, ridge_scorer)
     prepared = engine.prepare_aspect(state, aspect, method.context.policy)
-    sequence, annotation, matches = state.transfer(aspect)
+    sequence = state.sequence_vote(aspect, state.query_neighbors, TRANSFER_TEMPERATURE)
+    annotation, matches = state.annotation_vote(aspect, power=1)
     assert sequence and annotation and not set(matches).intersection(state.excluded)
     votes = sequence.keys() | annotation.keys()
     known = state.knowledge.closure[aspect]

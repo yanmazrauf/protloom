@@ -2,14 +2,22 @@
 
 [Rankings and uncertainty](results/scores.csv) · [Query-level results](results/queries.csv) · [Runtime](results/runtime.csv) · [Input checksums](sources.json)
 
-The [Swiss-Prot weights](../deployment/model-manifest.json) and
-[original mixing weight](https://github.com/yanmazrauf/protloom/tree/00dcddc97851a96fd7f9acdeb23b889f16a6885e/benchmarks/fusion)
-were fixed. We used earlier GOA results to decide when to skip the MLP
-and to change neighbor selection for partially annotated proteins.
-The main GOA comparison therefore describes development performance.
-We evaluated the rule separately on [hidden annotations](results/masked.csv).
-The [previous implementation](https://github.com/yanmazrauf/protloom/tree/e81a30d38df74ee219d92e5d74ea5c7ed6c880c6)
-runs directly from Git history. No second production mode is required.
+We kept the [Swiss-Prot classifiers](../deployment/model-manifest.json),
+the 75% neural weight for unannotated aspects and the 128-neighbor
+limit fixed. The [preceding version](https://github.com/yanmazrauf/protloom/tree/e33449bdf1750a37569b4b3234051940730415b7)
+weighted annotation neighbors by simGIC. The current version raises that
+similarity to the fourth power before normalizing. This changes how much
+each annotation neighbor contributes. Sequence votes, candidate eligibility
+and MLP routing are unchanged.
+
+We examined the dated GOA panel and the preceding masked panel during
+development. We explored different sequence temperatures, score fusion
+rules and powers of the annotation similarity (1, 2, 4, 8). We retained
+the existing sequence temperature and chose the fourth power to improve
+remote recovery while preserving performance on closer masked matches.
+These development comparisons informed the rule. The separate
+[masked test](results/masked.csv) uses previously unscreened accessions
+and tests the fixed rule against its predecessor.
 
 ## Dated panels
 
@@ -91,29 +99,32 @@ nonself alignment. The latter two groups remain separate. These are
 operational sequence strata. Short conserved domains and remote relatives
 in the reference can remain. This design does not hold out whole families.
 
-We tested partial knowledge separately. From unique sequences outside
-the dated panels and earlier target lists, select the first 2,048 proteins
-in SHA-256 accession order with at least two nonredundant experimental
-terms in one aspect. Hide one such term per protein by taking the smallest
-SHA-256 digest of accession followed by term ID. Retain the other terms
-and check that none implies the hidden one. The targets are the hidden
-term and its ancestors minus roots and the remaining known closure.
+We tested partial knowledge separately. Order unique sequences outside
+the dated panels and earlier target lists by the SHA-256 digest of each
+accession. Require at least two nonredundant experimental terms in the
+same aspect. Skip the first 2,048 eligible proteins screened during
+development and take the next 4,096. Hide one eligible term per protein
+using the smallest digest of accession followed by term ID. Retain the
+other terms and check that none implies the hidden one. Targets include
+the hidden term and its ancestors minus roots and the remaining known
+closure.
 
-Of these 2,048 proteins, 96 were remote, 1,250 close, 442 partial and 260
-had no hit. Use up to 128 proteins per qualifying stratum in the same
-hash order. Both implementations exclude the query from neighbor searches
-and statistics. The previous classifier omits its sequence fold.
-This comparison measures recovery of masked knowledge in the frozen
-reference. Its sampling proportions and targets differ from the dated
-panels. We report the two strata separately.
+The new screen found 194 remote, 2,417 closer and 923 partial matches
+and 562 proteins without a hit. We selected the first 192 proteins per
+qualifying stratum in the same hash order. Both releases exclude the
+query from retrieval and counts. Neither runs the MLP in a partially
+annotated aspect. This test isolates the revised vote on the same
+reference. It measures recovery of masked annotations rather than future
+discoveries. The task and sampling fractions differ from the dated panels.
 
 ## Comparators and statistics
 
-- **ProtLoom** runs without an output limit. The previous release always
-  used neural reranking and searched the full sequence index before
-  filtering for evidence in known aspects. Both releases and transfer
+- **ProtLoom** runs without an output limit. The previous release is
+  evaluated from its Git commit. Both releases and transfer
   alone use support, taxon and negative-assertion filters. Transfer alone
   uses the current retrieval rule and skips the MLP everywhere.
+  `supported_targets` counts the target terms in ProtLoom’s full eligible
+  output, before applying the top-20 cutoff.
 - **MLP alone** uses the full mapped output vocabulary and selects a
   classifier trained without the query sequence. All methods share the
   same evaluation mask.
@@ -165,6 +176,12 @@ The comparison excludes installation, dataset preparation, offline
 index construction, process startup, network calls and metric computation.
 ProtT5 methods use stored vectors. Lazy in-process index builds are timed.
 The separate similarity search and masking study are outside the timing.
+The current and previous versions and transfer were timed again on the
+same cohort. The standalone MLP, ProteInfer and DIAMOND entries reuse
+unchanged scores and timings from the prior evaluation on these inputs.
+The worker now caches distinct positive GO terms and evidence codes
+per annotated vector row. The first request builds this in-memory lookup.
+This trades resident memory for fewer database scans on later requests.
 These single runs measure local throughput. Costs on a hosted service
 will also depend on startup, concurrency and resource allocation.
 
@@ -211,9 +228,9 @@ export OMP_NUM_THREADS=3 MKL_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
 uv run --frozen python -m benchmarks.cohort
 uv run --isolated --no-project --python 3.12 --with tensorflow==2.20.0 python benchmarks/proteinfer.py
 # Extract only the prior Python package. Both runs use the current evaluation code.
-base=data/prospective/base
+base=data/prospective/e334
 mkdir -p "$base"
-git archive e81a30d38df74ee219d92e5d74ea5c7ed6c880c6 src | tar -x -C "$base"
+git archive e33449bdf1750a37569b4b3234051940730415b7 src | tar -x -C "$base"
 PYTHONPATH="$base/src" uv run --frozen python -m benchmarks.predict protloom
 mv data/prospective/{protloom,previous}.json
 for method in protloom transfer mlp diamond proteinfer

@@ -62,7 +62,7 @@ def rank_predictions(
         # The archived tabular scorer uses the original neighborhoods.
         neighbors = state.query_neighbors
         sequence = state.sequence_vote(aspect, neighbors, TRANSFER_TEMPERATURE)
-        annotation, matches = state.annotation_vote(aspect)
+        annotation, matches = state.annotation_vote(aspect, power=1)
     else:
         sequence, annotation, matches = state.transfer(aspect)
         neighbors = state.transfer_neighbors(aspect)
@@ -200,23 +200,20 @@ def _supporting_neighbors(
             row = int(matches[h])
             support.append((row, float(state.annotation_similarity[row]), "annotation"))
         chosen[cand.col] = support
-    needed = sorted({r for v in chosen.values() for r, _, _ in v})
-    records = snap.store.proteins_by_rows(needed)
+    records = snap.store.neighbor_evidence
     evidence: dict[tuple[int, str], set[str]] = {}
-    for protein_id, term, code in snap.store.positive_evidence(
-        r.protein_id for r in records.values()
-    ):
-        for target in snap.ontology.ancestors(term) | {term}:
-            evidence.setdefault((protein_id, target), set()).add(code)
+    for row in {r for support in chosen.values() for r, _, _ in support}:
+        for term, code in records[row][1]:
+            for target in snap.ontology.ancestors(term) | {term}:
+                evidence.setdefault((row, target), set()).add(code)
     out: dict[int, list[SupportingNeighbor]] = {}
     for cand in candidates:
         items = []
         for row, sim, source in chosen[cand.col]:
-            record = records[row]
-            codes = sorted(evidence.get((record.protein_id, cand.go_id), set()))
+            codes = sorted(evidence.get((row, cand.go_id), set()))
             items.append(
                 SupportingNeighbor(
-                    accession=record.accession,
+                    accession=records[row][0],
                     similarity=round(sim, 4),
                     evidence_codes=codes,
                     source="sequence" if source == "sequence" else "annotation",

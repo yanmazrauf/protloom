@@ -13,7 +13,12 @@ from functools import cached_property
 
 import numpy as np
 
-from protloom.config import TRANSFER_TEMPERATURE, WHITENED_TEMPERATURE, MethodConfig
+from protloom.config import (
+    ANNOTATION_POWER,
+    TRANSFER_TEMPERATURE,
+    WHITENED_TEMPERATURE,
+    MethodConfig,
+)
 from protloom.data.prototypes import cosine_to_sums
 from protloom.data.snapshots import Snapshot
 from protloom.data.vectors import AnnotatedIndex, Neighbors, WhitenedIndex
@@ -169,16 +174,16 @@ class RequestState:
         sequence = self.sequence_vote(aspect, neighbors, temp)
         if self.knowledge.category(aspect) != Category.PK:
             return sequence, {}, np.empty(0, dtype=np.int64)
-        annotation, matches = self.annotation_vote(aspect)
+        annotation, matches = self.annotation_vote(aspect, power=ANNOTATION_POWER)
         return sequence, annotation, matches
 
-    def annotation_vote(self, aspect: Aspect) -> tuple[dict[str, float], np.ndarray]:
+    def annotation_vote(self, aspect: Aspect, *, power: int) -> tuple[dict[str, float], np.ndarray]:
         annotated = self.snapshot.aspect_annotated[aspect]
         similarity = self.annotation_similarity
         matches = np.flatnonzero(annotated & (similarity > 0))
         order = np.argsort(-similarity[matches], kind="stable")
         matches = matches[order[: self.method.candidates.neighbors]]
-        return self._votes(aspect, matches, similarity[matches]), matches
+        return self._votes(aspect, matches, similarity[matches] ** power), matches
 
     def is_excluded(self, row: int) -> bool:
         return row in self._excluded_set

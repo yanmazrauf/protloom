@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 FEATURE_VERSION = "pair-features-v2"
 TRANSFER_TEMPERATURE = 0.04
+ANNOTATION_POWER = 4
 WHITENING_RIDGE = 0.0004
 WHITENED_TEMPERATURE = 0.125
 
@@ -140,6 +141,7 @@ class MethodConfig(_Frozen):
         settings = {
             "neighbors": self.candidates.neighbors,
             "temperature": TRANSFER_TEMPERATURE,
+            "annotation_power": ANNOTATION_POWER,
             "evidence": self.evidence.positive_policy,
             "ranking": "whitened-if-aspect-unknown-else-mean-annotated-cosine-simgic",
             "ridge": WHITENING_RIDGE,

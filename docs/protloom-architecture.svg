@@ -68,7 +68,7 @@
   <text x="552" y="530">Use original ProtT5 cosine scores (T = 0.04).</text>
   <path class="rule" d="M552 548H998"/>
   <text class="head" x="552" y="580">Compare known terms across GO</text>
-  <text x="552" y="607">Keep up to 128 positive simGIC matches.</text>
+  <text x="552" y="607">Weight up to 128 matches by simGIC⁴.</text>
   <path class="rule" d="M552 625H998"/>
   <text class="head" x="552" y="656">Combined support</text>
   <text x="552" y="683">Average the available sequence and</text>

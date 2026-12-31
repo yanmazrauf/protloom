@@ -45,8 +45,10 @@ def prepare(snapshot):
         if choices:
             target = min(choices, key=lambda t: digest(acc + t))
             candidates[acc] = (row, str(target))
-        if len(candidates) == 2048:
+        if len(candidates) == 6144:
             break
+    # The first 2,048 eligible accessions were screened during development.
+    candidates = dict(list(candidates.items())[2048:])
     fasta = ROOT / "masked.fa"
     lines = (ROOT / "reference.fa").read_text().splitlines()
     with fasta.open("w") as handle:
@@ -59,7 +61,7 @@ def prepare(snapshot):
     print(Counter(label for label, _ in matches.values()))
     selected = {}
     for group in ("remote", "close"):
-        ids = [a for a in candidates if matches[a][0] == group][:128]
+        ids = [a for a in candidates if matches[a][0] == group][:192]
         for acc in ids:
             selected[acc] = (*candidates[acc], *matches[acc])
     (ROOT / "masked.json").write_text(json.dumps(selected))
@@ -96,9 +98,7 @@ def evaluate(snapshot, method):
             limit=None,
         )
         result = engine.predict(query).aspects[0]
-        if (result.mlp_head is None) != (method == "protloom") or (
-            result.mlp_head and result.mlp_head.endswith("full")
-        ):
+        if result.mlp_head is not None:
             raise ValueError("Wrong routing for held-out sequence")
         scores = {p.go_id: p.score for p in result.predictions}
         ap, recall, *_ = ranking(scores, truth, mask)
